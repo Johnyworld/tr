@@ -12,6 +12,7 @@ import type { GameWorld } from "@trpg/core";
  * - POST /api/stash: 소지품을 창고로 넣고 꺼낸다 (12-149). 규칙은 core(GameWorld.moveStash)
  * - POST /api/memo: 메모 탭에서 적은 메모 (12-75). 메모장과 펜·연필이 있을 때만. 규칙은 core(GameWorld.setMemo)
  * - POST /api/creation: 상태 화면에서 새 게임·새 캐릭터 고르기 (12-67). 화면에서 만드는 중일 때만 (채팅으로 만들면 화면은 보여 주기만 한다, 12-214). 규칙은 core(answerNewGame)
+ * - GET /api/journal?before=N: 일지 탭의 더보기. 순번 N 앞의 오래된 요약 (core GameWorld.journalPage)
  * - GET /api/worlds: 메인 메뉴의 이어서 하기 목록 (12-214, 슬롯 요약)
  * - POST /api/menu: 메인 메뉴 (12-214): {action: new | open | delete, id?}
  * - POST /api/exit: 시트의 게임 종료 (12-214). GM이 턴을 진행하는 중(턴 문이 멈춰 있다)이면 거절
@@ -498,6 +499,16 @@ export async function startStatusServer(
       } catch (err) {
         json(res, 500, { error: String(err) });
       }
+      return;
+    }
+    if (url.startsWith("/api/journal") && req.method === "GET") {
+      const world = source.creating ? null : source.world;
+      if (!world) {
+        json(res, 404, { error: "열린 게임이 없습니다." });
+        return;
+      }
+      const before = Number(new URL(url, "http://x").searchParams.get("before"));
+      json(res, 200, world.journalPage(Number.isFinite(before) ? before : undefined));
       return;
     }
     if (url.startsWith("/api/status/stream")) {

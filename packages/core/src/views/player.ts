@@ -225,7 +225,9 @@ export type PlayerView = {
   /** 구역 안 지도 (12-304): 아는 장소와 지금 자리의 모르는 문만 */
   placeMap: PlaceMapView | null;
   /** 지난 일 요약 (최근 것부터, 현재 캐릭터의 것만). scene: 장면을 매듭지은 요약. GameWorld.playerView가 채운다 (?일지와 같은 기록) */
-  journal: { key: string; timeLabel: string; scene: boolean; text: string }[];
+  journal: { key: string; index: number; timeLabel: string; scene: boolean; text: string }[];
+  /** 일지 전체 수 (더보기, journal에 없는 오래된 것까지) */
+  journalTotal: number;
 };
 
 
@@ -746,6 +748,7 @@ export function buildPlayerView(state: GameState, content: Content): PlayerView 
       }))
       .reverse(),
     journal: [],
+    journalTotal: 0,
   };
   const ids = new Set([...view.present, ...view.companions, ...(view.squad ?? []), ...view.relations].map((p) => p.id));
   return { ...view, profiles: Object.fromEntries([...ids].filter((id) => state.characters[id]).map((id) => [id, personProfile(state, content, id)])) };

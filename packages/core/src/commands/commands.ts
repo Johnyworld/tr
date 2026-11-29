@@ -425,17 +425,21 @@ const rumors: CommandDef = {
   },
 };
 
-/** 검색어 없이 보여 줄 최근 일지 수 */
+/** 일지 한 쪽에 싣는 수 (최근 것부터) */
 export const JOURNAL_RECENT = 8;
 
 const journal: CommandDef = {
   id: "journal",
   name: "일지",
   aliases: ["기록", "journal"],
-  args: "[검색어]",
-  description: "지난 일 기록 (검색어로 찾기)",
+  args: "[쪽 | 검색어]",
+  description: "지난 일 기록 (쪽 번호로 넘기기, 검색어로 찾기)",
   run(ctx, args) {
-    const query = args.trim();
+    const p = ctx.prefix ?? "!";
+    const arg = args.trim();
+    // 숫자 하나면 쪽 번호다 (1쪽이 가장 최근)
+    const pageArg = /^\d+$/.test(arg) ? Number(arg) : null;
+    const query = pageArg === null ? arg : "";
     if (query && ctx.memoryHits) {
       return [
         header(`일지: ${query}`),
@@ -444,15 +448,20 @@ const journal: CommandDef = {
     }
     // memory 색인이 없으면 현재 캐릭터의 요약 기록에서 단순 검색한다
     const entries = ctx.summaries.filter((s) => !query || s.text.includes(query));
-    const shown = entries.slice(-JOURNAL_RECENT).reverse();
-    const hiddenCount = entries.length - shown.length;
+    const pages = Math.max(1, Math.ceil(entries.length / JOURNAL_RECENT));
+    const page = Math.min(Math.max(pageArg ?? 1, 1), pages);
+    const end = entries.length - (page - 1) * JOURNAL_RECENT;
+    const shown = entries.slice(Math.max(0, end - JOURNAL_RECENT), end).reverse();
+    const nav = [page < pages ? `다음: ${p}일지 ${page + 1}` : "", page > 1 ? `이전: ${p}일지 ${page - 1}` : ""].filter(Boolean);
     return [
       header(query ? `일지: ${query}` : "일지"),
       ...(shown.length
         ? shown.map((s) => `  ${formatTime(s.time)}${s.kind === "scene" ? " [장면]" : ""}  ${s.text.replace(/\s+/g, " ")}`)
         : ["  기록이 없습니다."]),
-      ...(hiddenCount > 0 ? ["", `최근 ${shown.length}개만 보여 줍니다 (전체 ${entries.length}개). 검색어로 찾을 수 있습니다: ${ctx.prefix ?? "!"}일지 검색어`] : []),
-
+      ...(entries.length > 0 && !query
+        ? ["", `${page}/${pages}쪽 (전체 ${entries.length}개, 최근 것부터)${nav.length ? `  ${nav.join(" · ")}` : ""}${pages > 1 ? `  찾기: ${p}일지 검색어` : ""}`]
+        : []),
+      ...(query && entries.length > shown.length ? ["", `최근 ${shown.length}개만 보여 줍니다 (찾은 것 ${entries.length}개).`] : []),
     ].join("\n");
   },
 };

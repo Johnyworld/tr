@@ -76,7 +76,9 @@ export type PlayerView = {
   profiles?: Record<string, PersonProfile>;
   deeds: { id: string; summary: string; tagLabels: string[]; visibleWitnesses: string[] }[];
   beliefs: { id: string; fact: string; sourceLabel: string; learnedLabel: string }[];
-  journal?: { key: string; timeLabel: string; scene: boolean; text: string }[];
+  journal?: JournalEntry[];
+  /** 일지 전체 수 (더보기) */
+  journalTotal?: number;
   /** 메모 (12-75). 메모장과 펜·연필이 있을 때만 */
   memo?: { text: string } | null;
   map?: MapView | null;
@@ -228,3 +230,5 @@ export type WarMapView = {
   plans: { id: string; faction: string; label: string; target: string; filled: number; max: number }[];
   clashes: { zone: string; kind: string; attacker: string; defender: string | null; success: boolean; at: number }[];
 };
+
+export type JournalEntry = { key: string; index: number; timeLabel: string; scene: boolean; text: string };

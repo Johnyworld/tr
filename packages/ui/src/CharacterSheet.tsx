@@ -8,7 +8,7 @@ import { Portrait } from "./Portrait.tsx";
 import { SheetTabs } from "./SheetTabs.tsx";
 import { MapPanel } from "./MapPanel.tsx";
 import { ConfirmPopover, Popover } from "./Dialog.tsx";
-import type { BagInside, GearView, ItemView, PersonProfile, PlayerView, SymptomView, WarMapView } from "./types.ts";
+import type { BagInside, GearView, ItemView, JournalEntry, PersonProfile, PlayerView, SymptomView, WarMapView } from "./types.ts";
 import { Button } from "./Button.tsx";
 
 /** 장비 칸 (core views/player.ts의 SLOT_LABELS 순서) */
@@ -311,24 +311,7 @@ export function CharacterSheet({ player, war, onStatus }: { player: PlayerView; 
           ),
           journal: (
             <>
-          <section className="block journal">
-            <h3>지난 일</h3>
-            {(player.journal ?? []).length === 0 ? (
-              <div className="muted">아직 남은 기록이 없습니다.</div>
-            ) : (
-              <ol className="journal-list">
-                {(player.journal ?? []).map((j) => (
-                  <li key={j.key} className={j.scene ? "scene" : ""}>
-                    <span className="journal-time">
-                      {j.timeLabel}
-                      {j.scene && " · 장면"}
-                    </span>
-                    {j.text}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
+          <JournalSection player={player} />
             </>
           ),
           memory: (
@@ -1333,4 +1316,62 @@ function objectJosa(word: string): string {
   const code = base.charCodeAt(base.length - 1);
   if (code < 0xac00 || code > 0xd7a3) return `${word}를`;
   return `${word}${(code - 0xac00) % 28 ? "을" : "를"}`;
+}
+
+/** 일지 탭: 시트에 실린 최근 것 아래에 더보기로 오래된 것을 붙인다 (GET /api/journal?before=순번) */
+function JournalSection({ player }: { player: PlayerView }) {
+  const recent = player.journal ?? [];
+  const [older, setOlder] = useState<JournalEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // 다른 캐릭터·세계로 바뀌면(전체 수가 줄면) 불러 둔 것을 버린다
+  const total = player.journalTotal ?? recent.length;
+  useEffect(() => {
+    if (older.length && older[0]!.index >= total) setOlder([]);
+  }, [total, older]);
+  const seen = new Set(recent.map((j) => j.key));
+  const list = [...recent, ...older.filter((j) => !seen.has(j.key))];
+  const oldestIndex = list.length ? Math.min(...list.map((j) => j.index)) : 0;
+  const more = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/journal?before=${oldestIndex}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      const body = (await res.json()) as { entries: JournalEntry[] };
+      setOlder((prev) => [...prev, ...body.entries.filter((e) => !prev.some((p) => p.key === e.key))]);
+    } catch {
+      setError("불러오지 못했습니다.");
+    } finally {
+      setLoading(false);
+    }
+  };
+  return (
+    <section className="block journal">
+      <h3>지난 일</h3>
+      {list.length === 0 ? (
+        <div className="muted">아직 남은 기록이 없습니다.</div>
+      ) : (
+        <ol className="journal-list">
+          {list.map((j) => (
+            <li key={j.key} className={j.scene ? "scene" : ""}>
+              <span className="journal-time">
+                {j.timeLabel}
+                {j.scene && " · 장면"}
+              </span>
+              {j.text}
+            </li>
+          ))}
+        </ol>
+      )}
+      {oldestIndex > 0 && list.length > 0 && (
+        <div className="journal-more">
+          <Button onClick={() => void more()} disabled={loading}>
+            {loading ? "불러오는 중…" : `더보기 (${list.length}/${total})`}
+          </Button>
+          {error && <span className="muted">{error}</span>}
+        </div>
+      )}
+    </section>
+  );
 }

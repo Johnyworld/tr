@@ -23,7 +23,7 @@ function fingerprints(p: PlayerView): Record<TabId, string> {
     ability: JSON.stringify([p.stats, p.skills, p.traits.map((t) => t.id), p.persona?.map((x) => `${x.label}${x.level}`), p.growth?.skillPoints, p.service.promotionMissing]),
     items: JSON.stringify([p.gear?.weapon?.id, p.gear?.armor.map((a) => a.id), p.inventory.map((i) => [i.id, i.quantity]), p.sceneItems.map((i) => [i.id, i.quantity])]),
     people: JSON.stringify([p.companions?.map((c) => [c.id, c.note]), p.squad?.map((m) => m.report), p.relations.map((r) => r.id), p.ties?.length]),
-    journal: JSON.stringify([p.journal?.length ?? 0]),
+    journal: JSON.stringify([p.journalTotal ?? p.journal?.length ?? 0]),
     memory: JSON.stringify([p.deeds.length, p.beliefs.length]),
     // 지도는 걸어 다니면 늘 바뀌어 배지를 띄우지 않는다
     map: "",

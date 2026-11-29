@@ -43,8 +43,19 @@ const SNAPSHOT_EVERY = 150;
 /** 상태 화면 일지 탭에 싣는 요약 수 */
 const SHEET_JOURNAL = 30;
 export const RECAP_TURNS = 5;
-/** 새 세션의 지난 이야기에 싣는 장면 요약 수 (12-371: 1개로는 그 전 장면에서 깔아 둔 일을 몰랐다) */
-export const RECAP_SCENES = 3;
+/**
+ * 새 세션의 지난 이야기에 싣는 장면 요약 수 (12-371: 1개로는 그 전 장면에서 깔아 둔 일을 몰랐다).
+ * 12-372: 장면 요약은 드물고 짧아(213턴에 6개, 800자) 처음부터 다 싣는다. 이 수는 길어진 판의 상한일 뿐이다
+ */
+export const RECAP_SCENES = 20;
+/** 장면 요약 한 개의 글자 상한 (12-373: 촘촘하면서 짧게. 두 문장 안) */
+export const SCENE_SUMMARY_MAX = 200;
+/** 마지막 장면 요약 뒤로 턴 요약이 이만큼 쌓이면 장면 요약을 남기라고 알린다 (12-373) */
+export const SCENE_NUDGE_TURNS = 12;
+/** 알린 뒤에도 남기지 않으면 턴 요약이 이만큼 더 쌓일 때 다시 알린다 */
+const SCENE_NUDGE_AGAIN = 6;
+/** 구역이 바뀌어 알리려면 마지막 장면 요약 뒤 턴 요약이 적어도 이만큼 (지나가는 길목마다 알리지 않게) */
+const SCENE_NUDGE_ZONE_TURNS = 3;
 
 /** 바뀐 것만 보내다가도 이만큼 턴이 지나면 장면 전체를 다시 보낸다 (기획서 11.6 토큰) */
 export const SCENE_FULL_EVERY = 8;
@@ -259,6 +270,11 @@ export class GameWorld {
     } else if (outcome.ok && outcome.extra?.length) {
       this.appendTranscript(outcome.extra.map((display) => ({ kind: "tool", display })));
     }
+    // 장면 요약을 남길 때 (12-373): GM은 "장면이 끝나면"을 잘 알아채지 못했다
+    if (outcome.ok && name === "take_action" && this.mode === "mcp") {
+      const nudge = this.#sceneSummaryNudge();
+      if (nudge) outcome = { ...outcome, resultText: [outcome.resultText, nudge].filter(Boolean).join("\n") };
+    }
     if (outcome.ok && name === "take_action") this.#repo.saveSnapshot({ every: SNAPSHOT_EVERY });
     if (outcome.ok) this.#syncUnlocks();
     if (outcome.ok) this.#syncMemory();
@@ -285,6 +301,47 @@ export class GameWorld {
 
   appendTranscript(entries: readonly TranscriptEntry[]): void {
     this.#repo.appendTranscript(entries);
+  }
+
+  /**
+   * GM이 남기는 장면 요약 (record_turn_summary). 촘촘하면서 짧게: SCENE_SUMMARY_MAX를 넘으면 받지 않고 줄여 달라고 돌려보낸다 (12-373)
+   */
+  recordSceneSummary(text: string): { ok: true } | { ok: false; error: string } {
+    const trimmed = text.trim().replace(/\s+/g, " ");
+    if (!trimmed) return { ok: false, error: "요약이 비었다." };
+    if (trimmed.length > SCENE_SUMMARY_MAX) {
+      return {
+        ok: false,
+        error: `장면 요약이 ${trimmed.length}자라 남기지 않았다. ${SCENE_SUMMARY_MAX}자, 두 문장 안으로 줄여 다시 남긴다: 누구와 무엇을 했는지, 맺은 약속과 조건, 다음에 하기로 한 일만. 시각·날씨·몸 상태·기술 점수·남은 임무는 엔진이 알므로 쓰지 않는다.`,
+      };
+    }
+    this.recordSummary("scene", trimmed);
+    return { ok: true };
+  }
+
+  /** 마지막 장면 요약을 기준으로 한 번 알렸는지 (세션 안에서만 기억한다. 다시 열면 다시 알려도 된다) */
+  #sceneNudge: { sceneCount: number; at: number } | null = null;
+
+  /** 장면 요약을 남길 때인지: 마지막 장면 요약 뒤로 턴 요약이 많이 쌓였거나 구역이 바뀌었으면 한 줄 */
+  #sceneSummaryNudge(): string | null {
+    const all = this.summaries();
+    const sceneCount = all.filter((s) => s.kind === "scene").length;
+    let last = -1;
+    for (let i = all.length - 1; i >= 0; i--) {
+      if (all[i]!.kind === "scene") {
+        last = i;
+        break;
+      }
+    }
+    const since = all.slice(last + 1).filter((s) => s.kind === "turn");
+    const startZone = since[0]?.zone;
+    const zoneChanged = since.length >= SCENE_NUDGE_ZONE_TURNS && !!startZone && startZone !== this.state().playerZone;
+    if (since.length < SCENE_NUDGE_TURNS && !zoneChanged) return null;
+    const prev = this.#sceneNudge?.sceneCount === sceneCount ? this.#sceneNudge : null;
+    if (prev && since.length < prev.at + SCENE_NUDGE_AGAIN) return null;
+    this.#sceneNudge = { sceneCount, at: since.length };
+    const why = zoneChanged && since.length < SCENE_NUDGE_TURNS ? "구역이 바뀌었다" : `마지막 장면 요약 뒤로 턴이 ${since.length}개 쌓였다`;
+    return `(장면 요약: ${why}. 지금 장면이 매듭지어졌으면 서술을 마친 뒤 record_turn_summary로 ${SCENE_SUMMARY_MAX}자, 두 문장 안에 남긴다. 누구와 무엇을 했는지, 약속과 조건, 다음에 할 일만)`;
   }
 
   recordSummary(kind: TurnSummary["kind"], text: string, at?: { turn: number; time: number }): void {
@@ -557,7 +614,8 @@ ${this.sceneForGm()}` };
     const query = rest.join(" ").trim();
     const journal = COMMANDS.find((c) => c.id === "journal")!;
     let memoryHits: { text: string }[] | null = null;
-    if (query && this.#memory && (journal.name === word || journal.aliases.includes(word))) {
+    // ?일지 2처럼 숫자 하나면 쪽 번호라 검색하지 않는다
+    if (query && !/^\d+$/.test(query) && this.#memory && (journal.name === word || journal.aliases.includes(word))) {
       memoryHits = (await this.searchMemory(query, "recall", { topK: 8, charBudget: 4000 })).hits;
     }
     return runCommand(input, { state: this.state(), content: this.content, summaries: this.summaries(), memoryHits, prefix: commandPrefixFor(this.mode) });
@@ -684,12 +742,25 @@ ${this.sceneForGm()}` };
     return { ok: true, options: this.options(), changed };
   }
 
-  /** 상태 화면의 시트. 일지 탭에는 ?일지와 같은 현재 캐릭터의 요약 기록을 최근 것부터 */
+  /** 상태 화면의 시트. 일지 탭에는 ?일지와 같은 현재 캐릭터의 요약 기록을 최근 것부터 (더 오래된 것은 journalPage로) */
   playerView(): PlayerView {
-    const journal = this.summaries({ limit: SHEET_JOURNAL })
-      .map((s, i) => ({ key: `${i}:${s.turn}:${s.kind}`, timeLabel: formatTime(s.time), scene: s.kind === "scene", text: s.text.replace(/\s+/g, " ") }))
+    const { entries, total } = this.journalPage();
+    return { ...buildPlayerView(this.state(), this.content), journal: entries, journalTotal: total };
+  }
+
+  /**
+   * 일지 한 묶음 (최근 것부터). before: 이 순번(오래된 것부터 0) 앞의 것만. 상태 화면의 더보기가 쓴다.
+   * key는 전체 기록에서의 순번이라 새 기록이 쌓여도 바뀌지 않는다
+   */
+  journalPage(before?: number, limit = SHEET_JOURNAL): { entries: PlayerView["journal"]; total: number } {
+    const all = this.summaries();
+    const end = Math.max(0, Math.min(before ?? all.length, all.length));
+    const start = Math.max(0, end - limit);
+    const entries = all
+      .slice(start, end)
+      .map((s, i) => ({ key: `${start + i}:${s.turn}:${s.kind}`, index: start + i, timeLabel: formatTime(s.time), scene: s.kind === "scene", text: s.text.replace(/\s+/g, " ") }))
       .reverse();
-    return { ...buildPlayerView(this.state(), this.content), journal };
+    return { entries, total: all.length };
   }
 
   /** 전황 지도 (디버그 전용): 정보 필터를 거치지 않은 진짜 전쟁 상태. 상태 화면의 TRPG_DEBUG=1에서만 쓴다 */

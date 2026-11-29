@@ -680,7 +680,10 @@ export function createMcpServer(
   server.registerTool(
     "record_turn_summary",
     {
-      description: "장면이 끝나면 장면 요약을 남긴다. 다른 세션의 GM은 이 요약으로만 지난 일을 안다 (그때 장면에 있던 사람·구역은 엔진이 붙인다). 고유명사, 맺은 약속과 조건, 인물이 한 말 한 줄, 다음에 하기로 한 일을 빠뜨리지 않는다. 상태 화면 일지에 쌓인다. 평서체(~했다)로 쓴다 (존댓말 아님).",
+      description:
+        "장면이 끝나면 장면 요약을 남긴다 (장소가 바뀌거나 시간이 크게 흐르거나 일이 매듭지어질 때. 엔진이 때가 됐다고 알리기도 한다). 다른 세션의 GM은 이 요약을 줄거리로 처음부터 읽는다 (그때 장면에 있던 사람·구역은 엔진이 붙인다). " +
+        "200자, 두 문장 안: 누구와 무엇을 했는지(고유명사), 맺은 약속과 조건, 다음에 하기로 한 일만. 시각·날씨·몸 상태·기술 점수·남은 임무는 엔진이 알므로 쓰지 않는다 (넘으면 거절된다). " +
+        "상태 화면 일지에 쌓인다. 평서체(~했다)로 쓴다 (존댓말 아님).",
       inputSchema: z.strictObject({
         text: z.string().min(1).max(2000),
         kind: z.enum(["scene", "turn"]).optional(),
@@ -688,8 +691,12 @@ export function createMcpServer(
     },
     (args) =>
       withWorld((w) => {
-        w.recordSummary(args.kind ?? "scene", args.text);
-        return text("요약을 남겼다.");
+        if ((args.kind ?? "scene") === "turn") {
+          w.recordSummary("turn", args.text);
+          return text("요약을 남겼다.");
+        }
+        const result = w.recordSceneSummary(args.text);
+        return result.ok ? text("요약을 남겼다.") : text(result.error, true);
       }),
   );
 

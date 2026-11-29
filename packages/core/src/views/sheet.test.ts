@@ -97,6 +97,22 @@ describe("상태 화면 시트", () => {
     w.close();
   });
 
+  it("일지 더보기: before 순번 앞의 것을 최근 것부터, key는 새 기록이 쌓여도 그대로", () => {
+    const w = open();
+    for (let i = 0; i < 35; i++) w.recordSummary("turn", `기록${i}.`);
+    const v = w.playerView();
+    expect(v.journalTotal).toBe(35);
+    expect(v.journal).toHaveLength(30);
+    const oldest = v.journal.at(-1)!;
+    expect(oldest.text).toBe("기록5.");
+    w.recordSummary("turn", "새 기록.");
+    const more = w.journalPage(oldest.index);
+    expect(more.entries.map((e) => e.text)).toEqual(["기록4.", "기록3.", "기록2.", "기록1.", "기록0."]);
+    expect(w.journalPage(oldest.index + 1).entries[0]?.key).toBe(oldest.key);
+    expect(w.journalPage().entries[0]?.text).toBe("새 기록.");
+    w.close();
+  });
+
   it("아이콘은 데이터의 icon이 먼저, 없으면 성질로", () => {
     expect(itemIcon(content.items.water_bottle)).toBe("water");
     expect(itemIcon(content.items.kitchen_knife)).toBe("blade");

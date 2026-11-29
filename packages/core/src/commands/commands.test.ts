@@ -105,6 +105,25 @@ describe("정보 명령어", () => {
     expect(await w.runCommand("!일지 식당")).toContain("기록이 없습니다");
   });
 
+  it("?일지 2: 쪽 번호로 넘기고, 아래에 지금 쪽과 전체 쪽을 보인다", () => {
+    const summaries = Array.from({ length: 20 }, (_, i) => ({ turn: i, kind: "turn" as const, time: 0, text: `기록${i}.`, characterId: "" }));
+    const ctx = { state: world().state(), content: TEST_CONTENT, summaries: summaries as never, prefix: "?" };
+    const first = runCommand("?일지", ctx);
+    expect(first).toContain("기록19.");
+    expect(first).not.toContain("기록11.");
+    expect(first).toContain("1/3쪽 (전체 20개");
+    expect(first).toContain("다음: ?일지 2");
+    const second = runCommand("?일지 2", ctx);
+    expect(second).toContain("기록11.");
+    expect(second).not.toContain("기록19.");
+    expect(second).toContain("2/3쪽");
+    expect(second).toContain("이전: ?일지 1");
+    // 넘친 쪽은 마지막 쪽으로
+    const last = runCommand("?일지 9", ctx);
+    expect(last).toContain("3/3쪽");
+    expect(last).toContain("기록0.");
+  });
+
   it("!도움말은 모든 명령어를 보여 준다", async () => {
     const out = runCommand("!도움말", { state: world().state(), content: TEST_CONTENT, summaries: [] });
     for (const c of COMMANDS) expect(out).toContain(`!${c.name}`);

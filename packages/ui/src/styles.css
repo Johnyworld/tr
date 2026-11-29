@@ -1948,6 +1948,13 @@ button.btn.item-move {
   border-left-color: var(--accent);
 }
 
+.journal-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .journal-time {
   display: block;
   font-size: 11px;

@@ -44,6 +44,10 @@ export const summaries = sqliteTable("summaries", {
   mode: text("mode").notNull(),
   /** 요약을 남긴 시점의 플레이어 캐릭터 (memory 검색의 knownBy) */
   characterId: text("character_id").notNull().default(""),
+  /** 요약을 남길 때 장면에 있던 사람 id (JSON 배열, 12-371). 옛 요약은 null */
+  people: text("people", { mode: "json" }).$type<string[]>(),
+  /** 요약을 남길 때 주인공이 있던 구역 (12-371). 옛 요약은 null */
+  zone: text("zone"),
   createdAt: text("created_at").notNull(),
 });
 

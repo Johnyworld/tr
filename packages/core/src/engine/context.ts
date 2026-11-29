@@ -63,6 +63,8 @@ import {
 import { formatTime } from "../rules/time.ts";
 import { BELIEF_SOURCE_LABELS } from "../game/belief.ts";
 import type { Character, Inventory } from "../game/character.ts";
+import { describeSharedHistory } from "./sharedHistory.ts";
+import type { TurnSummary } from "./log.ts";
 import type { GameState } from "../game/state.ts";
 import type { Content, NpcContent } from "../content/schemas.ts";
 import { describeMissionsForGm } from "./missionTools.ts";
@@ -125,8 +127,8 @@ const genderOf = (s: { creation?: { genders: { id: string; label: string }[] } }
   return label ? ` · ${label}` : "";
 };
 
-export function describePlayerState(state: GameState, content: Content): string {
-  return describePlayerSections(state, content)
+export function describePlayerState(state: GameState, content: Content, summaries: readonly TurnSummary[] = []): string {
+  return describePlayerSections(state, content, summaries)
     .map((s) => s.text)
     .join("\n\n");
 }
@@ -141,7 +143,8 @@ function describeConditionsShort(scenario: Content["scenario"], character: Pick<
 /** 장면 정보의 이름 붙은 덩어리 (바뀐 것만 다시 보낼 때 쓴다, 기획서 11.6 토큰) */
 export type SceneSection = { key: string; text: string };
 
-export function describePlayerSections(state: GameState, content: Content): SceneSection[] {
+/** summaries: 현재 주인공의 일지 요약 (함께 겪은 일, 12-371). 없으면 그 덩어리가 빠진다 */
+export function describePlayerSections(state: GameState, content: Content, summaries: readonly TurnSummary[] = []): SceneSection[] {
   const player = state.characters[state.playerId];
   if (!player) throw new Error("플레이어 캐릭터가 없습니다.");
 
@@ -225,6 +228,7 @@ export function describePlayerSections(state: GameState, content: Content): Scen
     ["factions", describeFactionsForGm(state, content)],
     ["deeds", describeOwnDeeds(state)],
     ["present", describePresentNpcs(state, content, player)],
+    ["history", describeSharedHistory(state, content, summaries)],
     ["known", describeKnownPeople(state, content)],
     ["facilities", describeFacilities(content, state).join("\n")],
     ["zone_people", [describePlaces(state, content), tracesHere(state, content), describeSeenParties(state, content), describeFort(state, content), describeInfestation(state, content), describeWater(state, content), describeTrap(state, content), describeZonePeople(state, content)].filter(Boolean).join("\n")],

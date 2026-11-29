@@ -20,6 +20,21 @@ function playSomeEvents(repo: SqliteRepository) {
 }
 
 describe("SqliteRepository", () => {
+  it("요약의 꼬리표(사람·구역)를 저장하고, 꼬리표 없는 요약은 그대로 읽는다 (12-371)", () => {
+    const path = tempPath();
+    const repo = SqliteRepository.open(path, TEST_SCENARIO);
+    repo.append(world());
+    repo.appendSummary({ kind: "scene", text: "옛 요약", turn: 1, time: 0, mode: "mcp", characterId: "player" });
+    repo.appendSummary({ kind: "scene", text: "새 요약", turn: 2, time: 0, mode: "mcp", characterId: "player", people: ["npc_leader"], zone: "z1" });
+    repo.close();
+    const reopened = SqliteRepository.open(path, TEST_SCENARIO);
+    const [old, tagged] = reopened.summaries();
+    expect(old!.people).toBeUndefined();
+    expect(old!.zone).toBeUndefined();
+    expect(tagged).toMatchObject({ people: ["npc_leader"], zone: "z1" });
+    reopened.close();
+  });
+
   it("다시 열면 이벤트로 상태를 복원한다", () => {
     const path = tempPath();
     const repo = SqliteRepository.open(path, TEST_SCENARIO);

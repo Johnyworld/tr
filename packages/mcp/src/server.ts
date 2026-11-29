@@ -680,7 +680,7 @@ export function createMcpServer(
   server.registerTool(
     "record_turn_summary",
     {
-      description: "장면이 끝나면 장면 요약을 남긴다. 다른 세션에서 이어 플레이할 때 쓰고, 상태 화면 일지에 쌓인다. 평서체(~했다)로 쓴다 (존댓말 아님).",
+      description: "장면이 끝나면 장면 요약을 남긴다. 다른 세션의 GM은 이 요약으로만 지난 일을 안다 (그때 장면에 있던 사람·구역은 엔진이 붙인다). 고유명사, 맺은 약속과 조건, 인물이 한 말 한 줄, 다음에 하기로 한 일을 빠뜨리지 않는다. 상태 화면 일지에 쌓인다. 평서체(~했다)로 쓴다 (존댓말 아님).",
       inputSchema: z.strictObject({
         text: z.string().min(1).max(2000),
         kind: z.enum(["scene", "turn"]).optional(),

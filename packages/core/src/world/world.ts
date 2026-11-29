@@ -43,6 +43,8 @@ const SNAPSHOT_EVERY = 150;
 /** 상태 화면 일지 탭에 싣는 요약 수 */
 const SHEET_JOURNAL = 30;
 export const RECAP_TURNS = 5;
+/** 새 세션의 지난 이야기에 싣는 장면 요약 수 (12-371: 1개로는 그 전 장면에서 깔아 둔 일을 몰랐다) */
+export const RECAP_SCENES = 3;
 
 /** 바뀐 것만 보내다가도 이만큼 턴이 지나면 장면 전체를 다시 보낸다 (기획서 11.6 토큰) */
 export const SCENE_FULL_EVERY = 8;
@@ -65,6 +67,7 @@ const SCENE_SECTION_LABELS: Record<string, string> = {
   factions: "세력",
   deeds: "최근 행적",
   present: "함께 있는 인물",
+  history: "함께 겪은 일",
   known: "알고 있는 인물",
   zone_people: "이 구역의 장소·낯선 사람",
   zone_extras: "이 구역에서 엮인 인물",
@@ -293,6 +296,9 @@ export class GameWorld {
       time: at?.time ?? state.time,
       mode: this.mode,
       characterId: state.playerId,
+      // 함께 겪은 일 (12-371): 그때 장면에 있던 사람과 구역을 꼬리표로
+      people: [...state.scene.present],
+      zone: state.playerZone,
     });
     this.#syncMemory();
   }
@@ -355,13 +361,14 @@ ${this.sceneForGm()}` };
     return formatChronicle(this.state(), this.content).join("\n").trimEnd();
   }
 
-  /** 새 세션의 GM이 이어 갈 수 있게: 최근 장면 요약 1개 + 그 뒤의 턴 요약들 */
+  /** 새 세션의 GM이 이어 갈 수 있게: 최근 장면 요약 몇 개 + 마지막 장면 뒤의 턴 요약들 */
   recap(): string {
-    const scene = this.summaries({ kind: "scene", limit: 1 })[0];
+    const scenes = this.summaries({ kind: "scene", limit: RECAP_SCENES });
+    const scene = scenes.at(-1);
     const turns = this.summaries({ kind: "turn", limit: RECAP_TURNS }).filter((t) => !scene || t.turn > scene.turn);
     if (!scene && turns.length === 0) return "";
     const lines: string[] = [];
-    if (scene) lines.push(`최근 장면 요약 (${formatTime(scene.time)}): ${scene.text}`);
+    for (const s of scenes) lines.push(`장면 요약 (${formatTime(s.time)}): ${s.text}`);
     for (const t of turns) lines.push(`- ${formatTime(t.time)}: ${t.text}`);
     return `지난 이야기:\n${lines.join("\n")}`;
   }
@@ -381,7 +388,7 @@ ${this.sceneForGm()}` };
   }
 
   sceneForGm(): string {
-    const sections = describePlayerSections(this.state(), this.content);
+    const sections = describePlayerSections(this.state(), this.content, this.summaries());
     this.#rememberScene(sections);
     return [this.#takeScreenNote(), ...sections.map((s) => s.text)].filter(Boolean).join("\n\n");
   }
@@ -462,7 +469,7 @@ ${this.sceneForGm()}` };
     const sent = this.#sent;
     const anchor = this.#sceneAnchor();
     if (!sent || sent.anchor !== anchor || state.turn - sent.turn >= SCENE_FULL_EVERY) return this.sceneForGm();
-    const sections = describePlayerSections(state, this.content);
+    const sections = describePlayerSections(state, this.content, this.summaries());
     const prev = new Map(sent.sections);
     const changed = sections.filter((s) => s.key === "status" || sent.sections.get(s.key) !== s.text);
     const gone = [...sent.sections.keys()].filter((k) => !sections.some((s) => s.key === k));

@@ -153,6 +153,8 @@ export class SqliteRepository implements GameRepository {
       time: r.time,
       mode: r.mode as TurnSummary["mode"],
       characterId: r.characterId,
+      ...(r.people ? { people: r.people } : {}),
+      ...(r.zone ? { zone: r.zone } : {}),
     }));
   }
 

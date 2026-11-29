@@ -19,6 +19,8 @@ export type PersonProfile = {
   rankLabel: string;
   /** 이름을 아는 사람의 나이 (12-195) */
   age: number | null;
+  /** 성별 이름표 (시나리오 creation.genders). 보면 아는 것이라 이름을 몰라도 보인다 */
+  genderLabel: string | null;
   look: string | null;
   reputation: string | null;
   traits: string[];
@@ -43,6 +45,7 @@ export function personProfile(state: GameState, content: Content, id: string): P
     heading: headingAs(state, content, state.playerId, id),
     rankLabel: rankName(content, c.factionId, c.rank, c.occupation?.id),
     age: named ? c.age : null,
+    genderLabel: content.scenario.creation?.genders.find((g) => g.id === (c.gender ?? npc?.gender ?? null))?.label ?? null,
     look: npc?.look ?? c.extra?.look ?? null,
     // 평판은 그 인물을 아는 사람이 아는 모습이다: 이름만 막 들은 사이면 아직 모른다 (PT14)
     reputation: npc && knowsReputation(state, content, id) ? npc.reputation : null,

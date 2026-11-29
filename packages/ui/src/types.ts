@@ -197,6 +197,7 @@ export type PersonProfile = {
   heading: string;
   rankLabel: string;
   age: number | null;
+  genderLabel?: string | null;
   look: string | null;
   reputation: string | null;
   traits: string[];

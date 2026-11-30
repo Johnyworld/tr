@@ -1,7 +1,7 @@
 import { heldOf, heldSeenZone } from "../rules/held.ts";
 import { sagaQuest } from "../rules/saga.ts";
 import { maskUnknownNames } from "../engine/storyletTools.ts";
-import { placeListLines, visitedZones } from "../views/map.ts";
+import { buildMapView, mapKeys, placeListLines, renderMapAscii, visitedZones } from "../views/map.ts";
 import { knownOwner } from "../rules/knowledge.ts";
 import { neighbors } from "../sim/war.ts";
 import { resolveLine } from "../engine/resolve.ts";
@@ -227,15 +227,29 @@ const map: CommandDef = {
       // 맞닿은 곳이 없으면 비워 두지 않는다 (PT15 섬: 제목만 있고 비어 있었다)
       ...(z.adjacent.length ? z.adjacent.map((a) => `  ${a.name} · ${a.owner}`) : [`  없음${z.crossings.length ? "" : " (걸어서 나갈 길이 없다)"}`]),
       ...(z.crossings.length ? ["", "건너는 길 (배, 들어서 안다)", ...z.crossings.map((c) => `  ${c.name} · ${c.owner}`)] : []),
-      "",
-      // 가 본 곳 (12-201). 채팅에서는 글자 그림 대신 목록 (12-239, 플레이 테스트 13: 글자 그림이 읽히지 않았다). 그림 지도는 상태 화면의 지도 탭
-      "가 본 곳 (주인은 본 대로 · 맞닿은 곳)",
-      ...visitedZones(ctx.state).map((id) => {
-        const owner = knownOwner(ctx.state, ctx.content, id);
-        const ownerName = owner ? (ctx.content.factions[owner]?.name ?? owner) : "주인 없음";
-        const adj = neighbors(ctx.content, id).map((n) => ctx.content.locations[n]?.name ?? n).join(", ");
-        return `  ${[ctx.content.locations[id]?.name ?? id, ownerName, adj].filter(Boolean).join(" · ")}`;
-      }),
+      // 글자 지도 (12-201). 12-239에서 목록으로 바꿨다가 다시 넣는다 (12-374): 그림은 생김새, 아래 목록은 그림의 글자와 이름·주인
+      ...(() => {
+        const view = buildMapView(ctx.state, ctx.content);
+        const keys = view ? mapKeys(view) : new Map<string, string>();
+        const order = (id: string) => {
+          const k = keys.get(id);
+          return k === "@" ? -1 : k ? k.charCodeAt(0) : 999;
+        };
+        return [
+          ...(view ? ["", `${view.title || "지도"} (가 본 곳과 맞닿은 곳)`, renderMapAscii(view)] : []),
+          "",
+          "가 본 곳 (주인은 본 대로 · 맞닿은 곳)",
+          ...visitedZones(ctx.state)
+            .sort((a, b) => order(a) - order(b))
+            .map((id) => {
+              const owner = knownOwner(ctx.state, ctx.content, id);
+              const ownerName = owner ? (ctx.content.factions[owner]?.name ?? owner) : "주인 없음";
+              const adj = neighbors(ctx.content, id).map((n) => ctx.content.locations[n]?.name ?? n).join(", ");
+              const key = keys.get(id);
+              return `  ${key ? `${key} ` : ""}${[ctx.content.locations[id]?.name ?? id, ownerName, adj].filter(Boolean).join(" · ")}`;
+            }),
+        ];
+      })(),
     ].join("\n");
   },
 };

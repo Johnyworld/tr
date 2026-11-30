@@ -173,76 +173,177 @@ export function placeListLines(state: GameState, content: Content): string[] {
     });
 }
 
-/** 글자 하나의 화면 폭: 한글·전각은 2칸 */
-const cellWidth = (ch: string) => (/[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/.test(ch) ? 2 : 1);
+const KEY_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 /**
- * ?지도용 글자 지도 (12-201). 한글은 2칸으로 세어 줄을 맞춘다
- * @ 지금 여기, # 가 본 거점, o 가 본 곳, ? 가 보지 않은 곳(이름 없음), 길은 - | / \\ (겹치면 +)
+ * 글자 지도의 점 표시 (12-374): 지금 여기 @, 가 보지 않은 곳 ?, 가 본 곳은 읽는 순서(위→아래, 왼→오른)로 A, B, C…
+ * 그림 안에는 한글을 쓰지 않는다 (채팅 글꼴에서 한글 폭이 영문 두 칸과 꼭 같지 않아 뒤의 선이 밀렸다). 이름은 ?지도의 가 본 곳 목록에
  */
-export function renderMapAscii(view: MapView, cols = 60, rows = 37): string {
-  const grid: string[][] = Array.from({ length: rows }, () => Array<string>(cols).fill(" "));
-  const used: boolean[][] = Array.from({ length: rows }, () => Array<boolean>(cols).fill(false));
-  const at = (n: MapNode) => ({ c: Math.round((n.x / 100) * (cols - 1)), r: Math.round((n.y / 100) * (rows - 1)) });
-  const byId = new Map(view.nodes.map((n) => [n.id, n]));
-  for (const [a, b] of view.edges) {
-    const p = byId.get(a);
-    const q = byId.get(b);
-    if (!p || !q) continue;
-    const s = at(p);
-    const e = at(q);
-    // 한 칸씩 따라가며 기울기로 글자를 고른다: - | / \. 다른 길과 겹치면 +
-    const steps = Math.max(Math.abs(e.c - s.c), Math.abs(e.r - s.r), 1);
-    let prev = s;
-    const cells: { c: number; r: number; ch: string }[] = [];
-    for (let i = 1; i <= steps; i++) {
-      const cur = { c: Math.round(s.c + ((e.c - s.c) * i) / steps), r: Math.round(s.r + ((e.r - s.r) * i) / steps) };
-      const dc = cur.c - prev.c;
-      const dr = cur.r - prev.r;
-      const ch = dr === 0 ? "-" : dc === 0 ? "|" : dc * dr > 0 ? "\\" : "/";
-      if (i < steps) cells.push({ ...cur, ch });
-      prev = cur;
-    }
-    for (const { c, r, ch } of cells) {
-      const old = grid[r]![c]!;
-      grid[r]![c] = old === " " || old === ch ? ch : "+";
-    }
-  }
-  const mark = (n: MapNode) => (n.state === "here" ? "@" : n.state === "seen" ? "?" : n.base ? "#" : "o");
-  for (const n of view.nodes) {
-    const { c, r } = at(n);
-    grid[r]![c] = mark(n);
-    used[r]![c] = true;
-  }
-  // 이름은 점 오른쪽, 자리가 없으면 왼쪽. 그래도 겹치면 뺀다
-  const place = (r: number, start: number, chars: string[]) => {
-    const width = chars.reduce((w, ch) => w + cellWidth(ch), 0);
-    if (start < 0 || start + width > cols) return false;
-    for (let c = start; c < start + width; c++) if (used[r]![c]) return false;
-    let c = start;
-    for (const ch of chars) {
-      grid[r]![c] = ch;
-      used[r]![c] = true;
-      if (cellWidth(ch) === 2) {
-        grid[r]![c + 1] = "";
-        used[r]![c + 1] = true;
+export function mapKeys(view: MapView): Map<string, string> {
+  const keys = new Map<string, string>();
+  const known = view.nodes.filter((n) => n.state === "visited").sort((a, b) => a.y - b.y || a.x - b.x);
+  known.forEach((n, i) => keys.set(n.id, KEY_CHARS[i] ?? "o"));
+  for (const n of view.nodes) if (n.state === "here") keys.set(n.id, "@");
+  for (const n of view.nodes) if (n.state === "seen") keys.set(n.id, "?");
+  return keys;
+}
+
+type Cell = { r: number; c: number };
+const UP = 1;
+const DOWN = 2;
+const LEFT = 4;
+const RIGHT = 8;
+const dirOf = (a: Cell, b: Cell) => (b.r < a.r ? UP : b.r > a.r ? DOWN : b.c < a.c ? LEFT : RIGHT);
+const opposite = (d: number) => (d === UP ? DOWN : d === DOWN ? UP : d === LEFT ? RIGHT : LEFT);
+
+/**
+ * ?지도용 글자 지도 (12-201, 12-374): 길은 가로·세로만. 꺾이는 곳은 . (위가 트인 꺾임은 '),
+ * 두 길이 그냥 가로지르면 --|-- (갈림길이 아니다), 길이 실제로 갈리거나 합쳐지는 곳만 +.
+ * 길은 짧은 것부터, 다른 점을 지나지 않고 다른 길과 겹치지 않는 가장 싼 길로 (route)
+ */
+export function renderMapAscii(view: MapView, cols = 60, rows = 30): string {
+  const at = (n: MapNode): Cell => ({ c: Math.round((n.x / 100) * (cols - 1)), r: Math.round((n.y / 100) * (rows - 1)) });
+  const keys = mapKeys(view);
+  const nodeCell = new Map<string, string>();
+  for (const n of view.nodes) nodeCell.set(`${at(n).r},${at(n).c}`, keys.get(n.id) ?? "o");
+  const bits: number[][] = Array.from({ length: rows }, () => Array<number>(cols).fill(0));
+  const bends: boolean[][] = Array.from({ length: rows }, () => Array<boolean>(cols).fill(false));
+  const isNode = (p: Cell) => nodeCell.has(`${p.r},${p.c}`);
+
+  const DIRS: [number, number, number][] = [
+    [UP, -1, 0],
+    [DOWN, 1, 0],
+    [LEFT, 0, -1],
+    [RIGHT, 0, 1],
+  ];
+  const H = LEFT | RIGHT;
+  const V = UP | DOWN;
+  /**
+   * 가장 싼 길 (다익스트라, 상태는 칸과 들어온 방향): 한 칸 1, 꺾기 4, 다른 점은 못 지나감,
+   * 다른 길을 곧게 가로지르기 6, 겹치거나 남의 길 위에서 꺾기 300(갈림길처럼 보인다), 나란히 붙어 가기 1
+   */
+  const route = (s: Cell, e: Cell): Cell[] | null => {
+    const size = rows * cols * 4;
+    const dist = new Float64Array(size).fill(Infinity);
+    const prev = new Int32Array(size).fill(-1);
+    const heap: [number, number][] = [];
+    const push = (d: number, st: number) => {
+      heap.push([d, st]);
+      let i = heap.length - 1;
+      while (i > 0) {
+        const up = (i - 1) >> 1;
+        if (heap[up]![0] <= heap[i]![0]) break;
+        [heap[up], heap[i]] = [heap[i]!, heap[up]!];
+        i = up;
       }
-      c += cellWidth(ch);
+    };
+    const pop = (): [number, number] => {
+      const top = heap[0]!;
+      const last = heap.pop()!;
+      if (heap.length) {
+        heap[0] = last;
+        let i = 0;
+        for (;;) {
+          const l = 2 * i + 1;
+          const r = l + 1;
+          let m = i;
+          if (l < heap.length && heap[l]![0] < heap[m]![0]) m = l;
+          if (r < heap.length && heap[r]![0] < heap[m]![0]) m = r;
+          if (m === i) break;
+          [heap[m], heap[i]] = [heap[i]!, heap[m]!];
+          i = m;
+        }
+      }
+      return top;
+    };
+    const step = (r: number, c: number, di: number, from: number, d: number) => {
+      const st = (r * cols + c) * 4 + di;
+      if (d < dist[st]!) {
+        dist[st] = d;
+        prev[st] = from;
+        push(d, st);
+      }
+    };
+    const moveCost = (r: number, c: number, dir: number) => {
+      if (r === e.r && c === e.c) return 1;
+      if (isNode({ r, c })) return Infinity;
+      const have = bits[r]![c]!;
+      let k = 1;
+      if (have) k += ((have === H && dir & V) || (have === V && dir & H)) && !bends[r]![c] ? 6 : 300;
+      const side = dir & H ? [bits[r - 1]?.[c], bits[r + 1]?.[c]] : [bits[r]![c - 1], bits[r]![c + 1]];
+      if (side.some((x) => x !== undefined && x & (dir & H ? H : V))) k += 1;
+      return k;
+    };
+    DIRS.forEach(([dir, dr, dc], di) => {
+      const r = s.r + dr;
+      const c = s.c + dc;
+      if (r >= 0 && r < rows && c >= 0 && c < cols) step(r, c, di, -1, moveCost(r, c, dir));
+    });
+    let goal = -1;
+    while (heap.length) {
+      const [d, st] = pop();
+      if (d > dist[st]!) continue;
+      const cell = st >> 2;
+      const r = Math.floor(cell / cols);
+      const c = cell % cols;
+      if (r === e.r && c === e.c) {
+        goal = st;
+        break;
+      }
+      const inDi = st & 3;
+      DIRS.forEach(([dir, dr, dc], di) => {
+        if (dir === opposite(DIRS[inDi]![0])) return;
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) return;
+        const bend = di !== inDi ? 4 + (bits[r]![c] ? 300 : 0) : 0;
+        const k = moveCost(nr, nc, dir);
+        if (k !== Infinity) step(nr, nc, di, st, d + k + bend);
+      });
     }
-    return true;
+    if (goal < 0) return null;
+    const out: Cell[] = [];
+    for (let st = goal; st >= 0; st = prev[st]!) out.push({ r: Math.floor((st >> 2) / cols), c: (st >> 2) % cols });
+    out.push(s);
+    return out.reverse();
   };
-  const order = [...view.nodes].sort((a, b) => (a.state === "here" ? -1 : b.state === "here" ? 1 : 0));
-  for (const n of order) {
-    if (!n.label) continue;
-    const { c, r } = at(n);
-    const chars = [...n.label];
-    const width = chars.reduce((w, ch) => w + cellWidth(ch), 0);
-    const mid = c - Math.floor(width / 2);
-    // 오른쪽 → 왼쪽 → 아래 → 위
-    if (!place(r, c + 1, chars) && !place(r, c - width, chars) && !(r + 1 < rows && place(r + 1, mid, chars))) if (r > 0) place(r - 1, mid, chars);
+  const order = [...view.edges].sort((x, y) => {
+    const len = ([a, b]: [string, string]) => {
+      const p = view.nodes.find((n) => n.id === a);
+      const q = view.nodes.find((n) => n.id === b);
+      return p && q ? Math.abs(at(p).r - at(q).r) + Math.abs(at(p).c - at(q).c) : 0;
+    };
+    return len(x) - len(y);
+  });
+  for (const [a, b] of order) {
+    const p = view.nodes.find((n) => n.id === a);
+    const q = view.nodes.find((n) => n.id === b);
+    if (!p || !q) continue;
+    const cells = route(at(p), at(q));
+    if (!cells) continue;
+    for (let i = 1; i < cells.length - 1; i++) {
+      const p2 = cells[i]!;
+      const into = dirOf(cells[i - 1]!, p2);
+      const out = dirOf(p2, cells[i + 1]!);
+      bits[p2.r]![p2.c]! |= opposite(into) | out;
+      if (into !== out) bends[p2.r]![p2.c] = true;
+    }
   }
-  const lines = grid.map((row) => row.join("").replace(/\s+$/, ""));
+  const glyph = (r: number, c: number): string => {
+    const node = nodeCell.get(`${r},${c}`);
+    if (node) return node;
+    const b = bits[r]![c]!;
+    if (!b) return " ";
+    if (b === (LEFT | RIGHT) || b === LEFT || b === RIGHT) return "-";
+    if (b === (UP | DOWN) || b === UP || b === DOWN) return "|";
+    // 두 길이 곧게 가로지른다: 갈림길이 아니다
+    if (b === (UP | DOWN | LEFT | RIGHT) && !bends[r]![c]) return "|";
+    const sides = [UP, DOWN, LEFT, RIGHT].filter((d) => b & d).length;
+    if (sides === 2) return b & UP ? "'" : ".";
+    return "+";
+  };
+  const lines = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => glyph(r, c)).join("").replace(/\s+$/, ""));
   while (lines.length && !lines[0]) lines.shift();
   while (lines.length && !lines[lines.length - 1]) lines.pop();
-  return [...lines, "", "@ 지금 여기  # 가 본 거점  o 가 본 곳  ? 가 보지 않은 곳"].join("\n");
+  return [...lines, "", "@ 지금 여기  A~ 가 본 곳(이름은 아래 목록)  ? 가 보지 않은 곳  + 갈림길  --|-- 그냥 가로지름"].join("\n");
 }

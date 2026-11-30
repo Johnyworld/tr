@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WorldManager } from "../world/manager.ts";
 import { loadRealContent } from "../testing.ts";
-import { buildMapView, renderMapAscii, visitedZones } from "./map.ts";
+import { buildMapView, mapKeys, renderMapAscii, visitedZones, type MapNode, type MapView } from "./map.ts";
 import { runCommand } from "../commands/commands.ts";
 
 /** 지도 (12-201): 가 본 곳과 그 이웃만 */
@@ -43,17 +43,44 @@ describe("지도 (12-201)", () => {
     expect(text).toContain(content.locations[w.state().playerZone!]!.name);
   });
 
-  it("글자 지도: 지금 여기는 @, 가 보지 않은 곳은 이름 없이 ?", () => {
+  it("글자 지도: 지금 여기는 @, 가 보지 않은 곳은 ?, 그림 안에는 한글이 없고 길은 가로·세로만 (12-374)", () => {
     const w = make();
     const view = buildMapView(w.state(), content)!;
     const art = renderMapAscii(view);
     expect(art).toContain("@");
     expect(art).toContain("?");
-    for (const n of view.nodes) if (n.state === "seen") expect(art).not.toContain(content.locations[n.id]!.map!.label ?? content.locations[n.id]!.name);
-    // 채팅 ?지도에는 글자 그림 대신 가 본 곳 목록이 나온다 (12-239)
+    const drawing = art.split("\n\n")[0]!;
+    expect(drawing).not.toMatch(/[가-힣]/);
+    expect(drawing).not.toMatch(/[\\/]/);
+    // 채팅 ?지도에 글자 그림과 가 본 곳 목록이 함께 나온다
     const text = runCommand("?지도", { state: w.state(), content, summaries: [] });
-    expect(text).not.toContain(art);
-    expect(text).toContain("가 본 곳 (주인은 본 대로 · 맞닿은 곳)");
+    expect(text).toContain(art);
+    expect(text).toContain(`  @ ${content.locations[w.state().playerZone!]!.name}`);
+  });
+
+  it("가 본 곳은 읽는 순서로 A, B, C…, 목록에 같은 글자", () => {
+    const w = make();
+    const start = w.state().playerZone!;
+    const next = buildMapView(w.state(), content)!.nodes.find((n) => n.state === "seen")!.id;
+    w.ctx().store.append({ type: "zone_moved", from: start, to: next });
+    const keys = mapKeys(buildMapView(w.state(), content)!);
+    expect([keys.get(next), keys.get(start)]).toEqual(["@", "A"]);
+    const text = runCommand("?지도", { state: w.state(), content, summaries: [] });
+    expect(text).toContain(`  A ${content.locations[start]!.name}`);
+  });
+
+  it("두 길이 그냥 가로지르면 |, 꺾이면 . ', 갈리는 곳만 +", () => {
+    const node = (id: string, x: number, y: number): MapNode => ({ id, name: id, label: id, x, y, state: "visited", base: false, isolated: false });
+    const cross: MapView = { title: "", nodes: [node("w", 0, 50), node("e", 100, 50), node("n", 50, 0), node("s", 50, 100)], edges: [["w", "e"], ["n", "s"]], factions: [], parties: [] };
+    const art = renderMapAscii(cross, 11, 5).split("\n\n")[0]!;
+    expect(art.split("\n")[2]).toMatch(/^[A-Z]----\|----[A-Z]$/);
+    expect(art).not.toContain("+");
+    const bend: MapView = { title: "", nodes: [node("a", 0, 0), node("b", 100, 100)], edges: [["a", "b"]], factions: [], parties: [] };
+    const bent = renderMapAscii(bend, 5, 3).split("\n\n")[0]!;
+    expect(bent).toMatch(/[.']/);
+    expect(bent).not.toContain("+");
+    const fork: MapView = { title: "", nodes: [node("a", 0, 50), node("b", 100, 0), node("c", 100, 100), node("d", 100, 50)], edges: [["a", "b"], ["a", "c"], ["a", "d"]], factions: [], parties: [] };
+    expect(renderMapAscii(fork, 5, 3)).toContain("+");
   });
 
   it("가 본 곳에는 아는 주인: 지금 있는 곳은 지금 것, 떠난 곳은 마지막으로 보거나 들은 것 (12-336)", () => {

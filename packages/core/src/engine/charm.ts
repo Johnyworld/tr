@@ -35,6 +35,7 @@ export function withCharm(ctx: ToolContext, from: string, to: string, delta: Rel
 /**
  * 처음 만난 NPC (아직 플레이어를 향한 관계가 없다): 호감 시작값에 매력과 외모가 더해진다.
  * 매력은 낮아도 빼지 않는다. 외모(트레잇)는 험악하면 빼고, 이성에게 끌리는 이성은 두 배, 끌리는 동성은 질투로 뺀다 (기획서 4.6)
+ * 합은 절반으로 (절댓값 올림, 12-382): 셋이 다 겹치면 처음 본 사람마다 호의(+3~5)로 시작했다. 보통 2~3, 끌림까지 겹쳐도 4
  */
 export function firstImpression(ctx: ToolContext, npcId: string): void {
   const charm = ctx.content.scenario.charm;
@@ -47,7 +48,8 @@ export function firstImpression(ctx: ToolContext, npcId: string): void {
   if (!viewer || !player || isInfected(ctx.content, viewer)) return;
   const charmBonus = charm && value !== null ? Math.max(0, Math.floor(value / charm.first_impression_per)) : 0;
   // 성격 궁합 (12-99): 같은 쪽이면 조금 더, 반대쪽이면 조금 덜
-  const total = charmBonus + looksImpression(ctx.content, viewer, player) + rapportImpression(ctx.content, viewer, player);
+  const sum = charmBonus + looksImpression(ctx.content, viewer, player) + rapportImpression(ctx.content, viewer, player);
+  const total = Math.sign(sum) * Math.ceil(Math.abs(sum) / 2);
   if (total === 0) return;
   startRelation(ctx, { from: npcId, to: state.playerId, delta: { trust: 0, affection: total, respect: 0 }, reason: "첫인상" });
 }

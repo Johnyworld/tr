@@ -100,14 +100,15 @@ describe("트레잇 효과", () => {
     expect(attractionCheckBonus(w.content, p, n, "persuade")).toBe(0);
   });
 
-  it("첫인상: 이성에게 끌리는 NPC를 처음 만나면 외모의 두 배로 호감이 시작된다", () => {
+  it("첫인상: 이성에게 끌리는 NPC를 처음 만나면 외모의 두 배가 더해지고, 합은 절반(올림)으로 시작한다", () => {
     const c = content();
     c.npcs.npc_leader!.traits = ["flirt"];
     c.npcs.npc_leader!.gender = "male";
     c.roles.role_test!.known_npcs = [];
     const w = world(c, { gender: "female", traits: ["pretty", "frail"] });
     w.executeTool("npc_presence", { npc_id: "npc_leader", action: "enter" });
-    expect(w.state().relations.npc_leader?.player?.affection).toBe(4);
+    expect(looksImpression(c, npc(w), w.state().characters.player!)).toBe(4);
+    expect(w.state().relations.npc_leader?.player?.affection).toBe(2);
   });
 
   it("GM에게 트레잇 연기 지침과 끌림이 보인다", () => {

@@ -1,5 +1,5 @@
 import { gateClosedTo } from "../rules/admission.ts";
-import { pairOfferLine, pledgeJoinLines } from "./companionTools.ts";
+import { outingOutfitLine, pairOfferLine, pledgeJoinLines } from "./companionTools.ts";
 import { createPartyCheck, PARTY_INTERRUPT, runPartyInterrupt, runPartySightings } from "./partySight.ts";
 import {heldOf, heldKind, welcomeRescued } from "../rules/held.ts";
 import { applyBuild, planBuild } from "./facilities.ts";
@@ -89,7 +89,7 @@ import { applyTreatment, type FeeChoice, drinkWater, healFromSleep, sleepHealBlo
 import { dayOf, MINUTES_PER_DAY } from "../rules/time.ts";
 import { DEATH_GUIDE, signed, type ToolContext, type ToolDisplayEvent } from "./toolkit.ts";
 import { cargoOf } from "../rules/entrusted.ts";
-import { baseOfNow, ownedBy } from "../rules/home.ts";
+import { atOwnBase, baseOfNow, ownedBy } from "../rules/home.ts";
 import { runPendingClashes } from "./battleTools.ts";
 import type { GameState } from "../game/state.ts";
 import type { Content } from "../content/schemas.ts";
@@ -549,6 +549,10 @@ export function takeAction(input: TakeActionInput, ctx: ToolContext): TakeAction
     // 약속해 둔 동행은 거점을 나설 때 따라나선다 (12-380). 붙으면 아래 짝 제안은 나오지 않는다
     const pledged = pledgeJoinLines(ctx, before);
     if (pledged) result.resultText += `\n${pledged}`;
+    // 무리 사람과 동행으로 거점을 나서면 채비를 챙겨 준다 (12-383)
+    // 거점을 떠날 때만 (밖에서 구역을 옮길 때마다 주면 먹고 또 받는다)
+    const kit = before.playerZone !== ctx.store.getState().playerZone && atOwnBase(before, ctx.content, before.playerZone) ? outingOutfitLine(ctx) : null;
+    if (kit) result.resultText += `\n${kit}`;
     // 임무 없이 거점을 나서면 짝(2인 1조)을 붙일지 묻거나 여유 인원이 없다고 알린다 (12-351)
     const pair = pairOfferLine(ctx, before);
     if (pair) result.resultText += `\n${pair}`;

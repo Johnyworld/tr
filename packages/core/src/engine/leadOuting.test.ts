@@ -294,3 +294,26 @@ describe("PT50 고침 (12-381)", () => {
   });
 });
 
+describe("무리 동행이면 채비 (12-383)", () => {
+  it("무리 사람과 동행으로 거점을 나서면 임무가 아니어도 지니지 않은 채비를 챙겨 준다", () => {
+    const w = world();
+    const me = w.state().playerId;
+    // 가진 손전등은 내려놓는다 (지니지 않은 것만 준다)
+    const had = w.state().characters[me]!.inventory.flashlight ?? 0;
+    if (had) w.ctx().store.append({ type: "item_consumed", holder: me, itemId: "flashlight", quantity: had });
+    withLeader(w);
+    const out = leave(w);
+    expect(out.ok, out.ok ? "" : out.error).toBe(true);
+    expect(text(out)).toContain("채비로");
+    expect(w.state().characters[me]!.inventory.flashlight ?? 0).toBeGreaterThan(0);
+    // 밖에서 구역을 옮길 때는 다시 주지 않는다
+    const next = neighbors(content, w.state().playerZone!).find((z) => z !== w.state().playerZone && content.locations[z]?.kind === "zone" && npcKnownZones(w.state(), content, LEADER).includes(z));
+    if (next) expect(text(w.executeTool("take_action", act({ move_to: next })))).not.toContain("채비로");
+  });
+
+  it("혼자 나서면 채비가 없다", () => {
+    const w = world();
+    expect(text(leave(w))).not.toContain("채비로");
+  });
+});
+

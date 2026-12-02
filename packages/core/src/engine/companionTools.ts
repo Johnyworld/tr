@@ -3,7 +3,7 @@ import { heldOf } from "../rules/held.ts";
 import { atWaitingSpot, currentPlace, inZone, npcKnownZones, npcOuterZones, outerZonesForCard } from "../rules/place.ts";
 import { canLead, joinProblem, leaderOf, rankLevel } from "../rules/company.ts";
 import { z } from "zod";
-import { templateKind } from "../game/kinds.ts";
+import { isCreature, templateKind } from "../game/kinds.ts";
 import type { RoleContent } from "../content/schemas.ts";
 import { playerCalls } from "../game/acquaintance.ts";
 import { activeCompanions, bondOf, describeUntil } from "../game/companions.ts";
@@ -19,6 +19,7 @@ import { keepsAway } from "../rules/crossed.ts";
 import { atOwnBase, baseOfNow } from "../rules/home.ts";
 import { disciplineOf } from "../game/culture.ts";
 import { activeMissionOf } from "../game/missions.ts";
+import { issueOutfit } from "./armory.ts";
 import { squadMembers } from "./command.ts";
 
 /**
@@ -332,9 +333,10 @@ const pairUp = defineTool({
       if (Object.values(state.bonds ?? {}).some((b) => b.kind === "buddy")) return { ok: false, error: "이미 짝이 있다." };
       if (!buddyPool(ctx, null).includes(input.target)) return { ok: false, error: "짝 제안에 나온 사람이 아니다. 플레이어가 청해 받아들였으면 why(왜 같이 가는지)를 적는다." };
       store.append({ type: "companion_joined", characterId: input.target, kind: "buddy", until: { zone: base } });
+      const kit = outingOutfitLine(ctx);
       return {
         ok: true,
-        resultText: `${josa(name, "이/가")} 짝으로 따라나선다. 우리 거점으로 돌아올 때까지 함께 다닌다 (2인 1조). 따라나서는 장면을 짧게 서술한다.`,
+        resultText: `${josa(name, "이/가")} 짝으로 따라나선다. 우리 거점으로 돌아올 때까지 함께 다닌다 (2인 1조). 따라나서는 장면을 짧게 서술한다.${kit ? `\n${kit}` : ""}`,
         display: { type: "presence", npcName: name, action: "enter" },
       };
     }
@@ -362,7 +364,9 @@ const pairUp = defineTool({
         silent: true,
       };
     }
-    return { ok: true, resultText: joinAsked(ctx, input.target, why, bond, squad, leads), display: { type: "presence", npcName: name, action: "enter" } };
+    const joined = joinAsked(ctx, input.target, why, bond, squad, leads);
+    const kit = outingOutfitLine(ctx);
+    return { ok: true, resultText: kit ? `${joined}\n${kit}` : joined, display: { type: "presence", npcName: name, action: "enter" } };
   },
 });
 
@@ -408,6 +412,23 @@ export function pledgeJoinLines(ctx: ToolContext, before: GameState): string | n
     lines.push(`약속해 둔 동행: ${joinAsked(ctx, id, p.why, bond, squad, p.leads)}${missing.length ? `\n${missing.map((m) => josa(playerCalls(s, content, m), "은/는")).join(", ")} 오지 못했다 (까닭은 주인공이 알 수 없다. 지어내지 않는다).` : ""}`);
   }
   return lines.length ? lines.join("\n") : null;
+}
+
+/**
+ * 무리 사람과 동행으로 나서면 임무가 아니어도 채비를 챙겨 준다 (12-383, 사용자 결정: 유소진 판에서 손전등을 받으려고 장부·창고를 돌았고,
+ * GM이 "임무로 받을지" 간부 입으로 물었다). 거점 밖이고, 임무가 없고(임무는 받을 때 준다), 곁에 같은 무리 사람 동행이 있을 때.
+ * 지니지 않은 것만 주니 되풀이해도 쌓이지 않는다 (issueOutfit). 준 것이 없으면 null
+ */
+export function outingOutfitLine(ctx: ToolContext): string | null {
+  const { store, content } = ctx;
+  const state = store.getState();
+  const me = state.characters[state.playerId];
+  if (!me?.factionId || atOwnBase(state, content) || activeMissionOf(state.missions, me.id)) return null;
+  const mates = activeCompanions(state).filter((id) => {
+    const c = state.characters[id];
+    return !!c && c.factionId === me.factionId && !isCreature(content, c) && state.bonds?.[id]?.kind !== "prisoner";
+  });
+  return mates.length ? issueOutfit(ctx) : null;
 }
 
 /** 상태에 싣는 이끄는 사람·약속해 둔 동행 줄 (12-380) */

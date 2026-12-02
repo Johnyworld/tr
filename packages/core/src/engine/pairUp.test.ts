@@ -121,8 +121,8 @@ describe("2인 1조: 임무 없이 거점을 나설 때", () => {
     occupyMates(w);
     const commander = w.content.roles[ROLE]!.commander!;
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
-    w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["front_recon"] });
-    const r = w.executeTool("assign_mission", { template_id: "front_recon" });
+    w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["guard_east_post"] });
+    const r = w.executeTool("assign_mission", { template_id: "guard_east_post" });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     expect(textOf(r)).toContain("여유 인원이 없어 혼자 나선다");
   });

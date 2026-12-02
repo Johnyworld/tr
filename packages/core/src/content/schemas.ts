@@ -443,8 +443,11 @@ export function createContentSchemas(s: Scenario) {
     unseen: z.boolean().optional(),
     /** 무장이 필요한 작전: 받으면 무리의 무기고가 무기·탄약을 빌려주고, 끝나면 반납한다 (기획서 4.8) */
     armed: z.boolean().optional(),
-    /** 2인 1조: 받으면 같은 무리 동료 하나가 짝으로 붙고, 임무가 끝나면 돌아간다 (기획서 7.9) */
-    buddy: z.boolean().optional(),
+    /**
+     * 나가는 인원 (12-384, 사용자 결정): solo 혼자, pair 2인 1조(같은 무리 동료 하나, 같은 분대 먼저), squad 분대(분대원이면 분대장과 같은 분대 동료,
+     * 분대장이면 자기 분대. 분대가 없는 자리면 짝으로). 함께 나선 사람은 임무가 끝나면 돌아간다 (기획서 7.9)
+     */
+    party: z.enum(["solo", "pair", "squad"]).optional(),
     /** 완수하면 임무를 준 무리에 진 빚이 이만큼 준다 (일부 완수는 절반, 기획서 9.10) */
     repays_debt: z.number().int().min(1).optional(),
     /** 완수하면 임무를 준 무리의 거점을 보강한다 (담 메우기, 12-48). 일부 완수는 절반(내림) */

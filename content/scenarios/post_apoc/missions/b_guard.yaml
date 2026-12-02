@@ -37,6 +37,7 @@
   armed: true
   briefing: 남쪽 텃밭에서 김장 배추를 거두는 단지 사람들을 지킨다. 무너진 담장 쪽에서 감염체와 좀도둑을 조심한다.
   giver_rank: squad_leader
+  party: squad
   deadline_hours: 10
   requirements:
     - activity: guard_duty
@@ -48,6 +49,7 @@
   armed: true
   briefing: 구시가 빈 상가에서 땔감이 될 문짝과 가구, 쓸 만한 물자를 찾아 온다. 늦지 않게 돌아온다.
   giver_rank: squad_leader
+  party: pair
   supplies: { fuel: 8 }
   deadline_hours: 10
   requirements:
@@ -97,9 +99,9 @@
   # 작전: 무기고가 무기·탄약을 빌려준다 (기획서 4.8)
   armed: true
   # 2인 1조 (기획서 7.9)
-  buddy: true
   briefing: 청솔형제단의 요청이다. 붉은연합이 차지한 맞닿은 구역에 숨어 들어가 경계를 살피고 돌아온다. 본 것은 청솔형제단의 반격 준비에 넘어간다.
   giver_rank: squad_leader
+  party: squad
   deadline_hours: 12
   requirements:
     - check: sense_danger

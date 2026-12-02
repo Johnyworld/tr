@@ -186,10 +186,10 @@ describe("임무 짝 (2인 1조)", () => {
   }
 
   it("2인 1조 임무를 받으면 같은 계급의 동료가 짝으로 붙고, 보고하면 자기 자리로 돌아간다", () => {
-    const { w } = withOffer("role_a_grunt", "front_recon");
+    const { w } = withOffer("role_a_grunt", "guard_east_post");
     const day = Math.floor(w.state().time / 1440) + 1;
     expect(w.state().offers?.day).toBe(day);
-    const r = w.executeTool("assign_mission", { template_id: "front_recon" });
+    const r = w.executeTool("assign_mission", { template_id: "guard_east_post" });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     expect(r.ok && r.resultText).toContain("2인 1조");
     const [buddy] = w.state().companions;
@@ -204,7 +204,8 @@ describe("임무 짝 (2인 1조)", () => {
   it("임무를 버려도 짝은 돌아가고, 짝이 없는 임무는 혼자 한다", () => {
     const { w } = withOffer("role_c_raider", "c_east_probe");
     expect(w.executeTool("assign_mission", { template_id: "c_east_probe" }).ok).toBe(true);
-    expect(w.state().companions.length).toBe(1);
+    // 분대 임무 (12-384): 조장과 같은 조 사람이 붙는다
+    expect(w.state().companions.length).toBeGreaterThan(1);
     w.executeTool("abandon_mission", { reason: "겁이 났다" });
     expect(w.state().companions).toEqual([]);
     const solo = withOffer("role_a_grunt", "wall_repair");

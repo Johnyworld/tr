@@ -17,6 +17,7 @@
   armed: true
   briefing: 물통을 실은 손수레 두 대를 강변 공장 지대까지 호위해 물을 길어 온다. 서기철이 죽은 길이다. 늦지 않게 돌아오고, 소리를 내지 않는다.
   giver_rank: officer
+  party: squad
   deadline_hours: 12
   requirements:
     - check: tactics
@@ -30,6 +31,7 @@
   armed: true
   briefing: 분대를 이끌고 구시가 상가를 한 블록씩 훑는다. 연료든 통조림이든 겨울에 쓸 것을 찾아 온다. 흩어지지 말고, 둘씩 짝을 지운다.
   giver_rank: officer
+  party: squad
   supplies: { food: 15, fuel: 5 }
   deadline_hours: 12
   requirements:
@@ -44,6 +46,7 @@
   armed: true
   briefing: 밤에 몇 시간 남쪽 텃밭을 지킨다. 마지막 배추를 노리는 좀도둑과 담장 틈으로 들어오는 감염체를 막는다. 불은 피우지 않는다.
   giver_rank: officer
+  party: pair
   deadline_hours: 14
   requirements:
     - activity: guard_duty
@@ -85,6 +88,7 @@
   briefing: 어제 구시가로 나간 취사 천막의 짐꾼 하나가 돌아오지 않았다. 흔적을 따라가 데려오거나, 무슨 일이 있었는지 알아 온다.
   learns: 흔적을 따라가 보니 짐꾼의 발자국은 구시가 약국 골목 쪽으로 이어지다 끊긴다. 짐 꾸러미가 찢긴 채 버려져 있었고, 핏자국이 지하로 내려가는 계단 쪽으로 이어진다
   giver_rank: officer
+  party: squad
   deadline_hours: 16
   requirements:
     - check: survival
@@ -98,6 +102,7 @@
   armed: true
   briefing: 동쪽 초소에 사람이 모자란다. 분대를 이끌고 가서 반나절 초소를 맡고, 고가도로 너머 움직임을 기록해 넘긴다. 반격 준비에 쓰인다.
   giver_rank: officer
+  party: squad
   deadline_hours: 16
   requirements:
     - activity: guard_duty

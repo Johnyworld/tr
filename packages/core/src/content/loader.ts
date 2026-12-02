@@ -1274,7 +1274,7 @@ export function checkStorylets(content: Content): string[] {
       // 분대가 있는 역할만 받는 임무는 분대가 곁에 있다
       const roles = Object.values(content.roles).filter((r) => r.missions.includes(m.id));
       const squadOnly = roles.length > 0 && roles.every((r) => (r.squad?.length ?? 0) > 0);
-      if (!m.buddy && !squadOnly && buddyRe.some((re) => re.test(m.briefing))) problems.push(`임무 ${m.id}: 브리핑이 짝을 말하는데 buddy가 없다`);
+      if ((m.party ?? "solo") === "solo" && !squadOnly && buddyRe.some((re) => re.test(m.briefing))) problems.push(`임무 ${m.id}: 브리핑이 짝을 말하는데 party가 solo다`);
       if (!m.learns && learnsRe.some((re) => re.test(m.briefing))) problems.push(`임무 ${m.id}: 브리핑이 알아 오라는데 완수 때 알게 되는 것(learns)이 없다`);
     }
   }

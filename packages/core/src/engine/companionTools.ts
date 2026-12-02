@@ -20,7 +20,7 @@ import { atOwnBase, baseOfNow } from "../rules/home.ts";
 import { disciplineOf } from "../game/culture.ts";
 import { activeMissionOf } from "../game/missions.ts";
 import { issueOutfit } from "./armory.ts";
-import { squadMembers } from "./command.ts";
+import { squadMembers, squadOf } from "./command.ts";
 
 /**
  * 함께 다니는 이유와 떨어짐 (기획서 7.9). 언제 끝나는지, 갈림길의 기울기, 떠나는지는 코드가 정한다
@@ -138,6 +138,11 @@ export function releaseBuddies(ctx: ToolContext, missionId: string): string[] {
     // 보고한 자리에서는 장면에 남는다: 자리를 옮기면 제 일로 돌아간다 (12-261, PT16 섬: 보고하자마자 사라져 같은 턴의 말이 거절됐다)
     const stays = !b.apart && ctx.store.getState().scene.present.includes(id);
     // 남겨 둔 짝이면 그 자리에서 돌아간다 (12-240, A8: 망루 아래 남긴 짝이 사라지는지 기다리는지 알 수 없었다)
+    const who = playerCalls(state, ctx.content, id);
+    if (b.kind === "squad") {
+      lines.push(`분대 임무가 끝나 ${josa(who, "은/는")} 자기 자리로 돌아간다${stays ? " (지금은 장면에 남아 있다. 자리를 옮기면 따라오지 않는다)" : ""}.`);
+      continue;
+    }
     lines.push(b.kind === "buddy" ? `짝이던 ${josa(playerCalls(state, ctx.content, id), "은/는")} ${b.apart ? "남겨 둔 자리에서 " : ""}자기 자리로 돌아간다${stays ? " (지금은 장면에 남아 있다. 자리를 옮기면 따라오지 않는다)" : ""}.` : `임무로 데려온 ${josa(playerCalls(state, ctx.content, id), "은/는")} 무리에 넘겼다. 더는 따라다니지 않는다.`);
   }
   return lines;
@@ -170,10 +175,13 @@ function buddyPool(ctx: ToolContext, commander: string | null, anyRank = false):
   );
 }
 
-/** 곁에 있는 사람 먼저 하나 고른다 */
+/** 같은 분대 동료 먼저 (12-384), 그다음 곁에 있는 사람 먼저 하나 고른다 */
 function pickBuddy(ctx: ToolContext, pool: string[]): string {
-  const here = pool.filter((id) => ctx.store.getState().scene.present.includes(id));
-  const from = here.length ? here : pool;
+  const mates = new Set(squadOf(ctx.store.getState(), ctx.content)?.mates ?? []);
+  const own = pool.filter((id) => mates.has(id));
+  const base = own.length ? own : pool;
+  const here = base.filter((id) => ctx.store.getState().scene.present.includes(id));
+  const from = here.length ? here : base;
   return from[Math.floor(ctx.rng() * from.length)]!;
 }
 
@@ -192,6 +200,35 @@ export function assignBuddy(ctx: ToolContext, missionId: string, commander: stri
   const id = pickBuddy(ctx, pool);
   store.append({ type: "companion_joined", characterId: id, kind: "buddy", missionId });
   return id;
+}
+
+/**
+ * 분대 임무 (12-384, 사용자 결정): 주인공이 분대원이면 분대장과 같은 분대 동료가, 분대장이면 자기 분대가 이 임무 동안 함께 다닌다.
+ * 이끄는 사람은 계급으로 정해진다 (분대원이면 분대장). 다쳤거나 다른 일을 맡았거나 이 구역에 없는 사람은 빠지고 알린다.
+ * 분대가 없는 자리(주민·의무병 등)면 null: 부르는 쪽이 짝(2인 1조)으로 대신한다
+ */
+export function assignSquad(ctx: ToolContext, missionId: string): { joined: string[]; missing: { id: string; why: string }[] } | null {
+  const { store, content } = ctx;
+  const state = store.getState();
+  const own = squadMembers(state, content);
+  const mine = squadOf(state, content);
+  const ids = own.length ? own : mine ? [...(mine.leader ? [mine.leader] : []), ...mine.mates] : [];
+  if (!ids.length) return null;
+  const joined: string[] = [];
+  const missing: { id: string; why: string }[] = [];
+  for (const id of ids) {
+    const s = store.getState();
+    // 이미 곁에서 함께 다니는 사람(나선 길의 짝 등)은 이 임무의 분대로 옮긴다
+    const already = s.companions.includes(id) && !s.bonds?.[id]?.apart && !["prisoner", "animal"].includes(s.bonds?.[id]?.kind ?? "");
+    const bad = already ? null : (joinProblem(s, content, id) ?? (s.scene.present.includes(id) || inZone(s, content, id) ? null : "이 구역에 없다"));
+    if (bad) {
+      missing.push({ id, why: bad.replace(/^[^:]*:\s*/, "").replace(/\.$/, "") });
+      continue;
+    }
+    store.append({ type: "companion_joined", characterId: id, kind: "squad", missionId });
+    joined.push(id);
+  }
+  return { joined, missing };
 }
 
 /**
@@ -258,6 +295,14 @@ function leadsProblem(state: GameState, content: ToolContext["content"], target:
   return null;
 }
 
+/** 이 사람 밑의 분대원 가운데 지금 함께 나설 수 있는 사람 (역할 데이터의 분대장 commander → squad_mates). 분대를 두지 않은 사람이면 [] */
+function squadUnder(ctx: ToolContext, leader: string): string[] {
+  const { store, content } = ctx;
+  const state = store.getState();
+  const ids = new Set(Object.values(content.roles).filter((r) => r.commander === leader).flatMap((r) => r.squad_mates ?? []));
+  return [...ids].filter((id) => id !== state.playerId && rankLevel(state, content, id) < rankLevel(state, content, leader) && (state.scene.present.includes(id) || inZone(state, content, id)) && !joinProblem(state, content, id)).sort();
+}
+
 /** 이끄는 사람이 데려오는 분대원을 검사한다: 이끄는 사람과 같은 무리, 계급이 낮고, 이 구역에 있고, 함께 다닐 수 있는 사람 */
 function squadAlongProblem(ctx: ToolContext, leader: string, ids: readonly string[]): string | null {
   const { store, content } = ctx;
@@ -302,7 +347,7 @@ const pairUp = defineTool({
     "함께 나설 사람을 동행으로 붙인다. (1) 짝 제안: 임무 없이 거점을 나설 때 결과의 '짝 제안'에 플레이어가 답한 뒤. 제안에 나온 사람 id, why 없이, accept true면 우리 거점으로 돌아올 때까지 함께 다니고 false면 혼자 간다 (불이익 없음). " +
     "(2) 청해서 붙는 동행 (12-380): 플레이어가 장면의 사람에게 같이 가 달라고 청해 그 사람이 받아들였을 때 (계급·상관 여부와 상관없이. 받아들일지는 그 사람의 처지·관계로 GM이 정하고, 망설일 만하면 교섭 판정을 먼저). why에 왜 같이 가는지 한 줄. " +
     "같은 무리면 임무가 있으면 그 임무를 보고할 때까지, 없으면 우리 거점에 돌아올 때까지 함께 다닌다. 무리 밖 사람이면 until_zone이나 for_hours. " +
-    "분대장 같은 이끄는 사람이 분대원을 데려오면 squad에 1~3명 (그 사람보다 계급이 낮고 이 구역에 있는 사람). 나중에 함께 나서기로 했으면 in_hours (약속해 둔 동행: 그때 합류하고, 거점을 나서면 저절로 따라나선다). " +
+    "분대장 같은 이끄는 사람이 분대원을 데려오면 squad에 1~3명 (그 사람보다 계급이 낮고 이 구역에 있는 사람), 분대원이 이 구역에 있는데 혼자 나서면 alone에 까닭. 나중에 함께 나서기로 했으면 in_hours (약속해 둔 동행: 그때 합류하고, 거점을 나서면 저절로 따라나선다). " +
     "with로 끌고 다니지 않는다. 이끄는 사람은 계급으로 정해진다. 같은 계급이면 leads로 정한다",
   schema: z.strictObject({
     target: z.string().describe("함께 나설 사람 id"),
@@ -311,6 +356,7 @@ const pairUp = defineTool({
     squad: z.array(z.string()).default([]).describe("(2) target이 데려오는 분대원 id 1~3명. 없으면 []"),
     leads: z.string().max(80).nullable().default(null).describe("(2) 같은 계급이라 누가 이끌지 GM이 정할 때: target이 이끌면 그 까닭(짬밥 등) 한 줄, 주인공이 이끌면 \"player\". 계급으로 정해지면 null"),
     in_hours: z.number().int().min(1).max(72).nullable().default(null).describe("(2) 지금이 아니라 나중에 합류하기로 했으면 몇 시간 뒤. 아니면 null"),
+    alone: z.string().max(80).nullable().default(null).describe("(2) 분대장이 분대원 없이 혼자 따라나서는 까닭 한 줄 (분대원이 이 구역에 있으면 squad와 alone 가운데 하나를 꼭 정한다, 12-384). 아니면 null"),
     until_zone: z.string().nullable().default(null).describe("(2) 무리 밖 사람: 이 구역에 닿을 때까지. 아니면 null"),
     for_hours: z.number().int().min(1).max(72).nullable().default(null).describe("(2) 무리 밖 사람: 몇 시간 함께. 아니면 null"),
   }),
@@ -354,6 +400,14 @@ const pairUp = defineTool({
     // 약속할 때도 지금 합류와 같은 검사를 한다 (PT50 a: 간부를 데려올 사람으로 받았다가 나설 때 말없이 뺐다). 합류할 때 다시 본다
     const squadBad = squadAlongProblem(ctx, input.target, squad);
     if (squadBad) return { ok: false, error: squadBad };
+    // 분대장이 따라나서면 분대원을 데려갈지 꼭 정한다 (12-384, 되돌린 유소진 판: 분대장만 붙이고 넘어갔다)
+    const under = squad.length || input.alone?.trim() ? [] : squadUnder(ctx, input.target);
+    if (under.length) {
+      return {
+        ok: false,
+        error: `${josa(name, "은/는")} 분대장이다. 이 구역에 있는 그 사람의 분대원: ${under.map((id) => `${playerCalls(state, content, id)}(${id})`).join(", ")}. 이번 일의 성격과 처지(거점에 남을 사람, 위험)로 데려갈 사람을 squad에 1~3명 넣거나, 혼자 나서면 alone에 까닭 한 줄을 적는다 (시간은 흐르지 않았다).`,
+      };
+    }
     if (input.in_hours) {
       const at = state.time + input.in_hours * 60;
       store.append({ type: "companion_pledged", characterId: input.target, at, why, squad: [...squad], leads, ...until });

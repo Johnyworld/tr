@@ -17,6 +17,7 @@
   where: old_town
   briefing: 구시가의 옛 약국 골목을 수비대와 함께 훑는다. 붕대, 소독약, 유효기간이 남은 알약이면 무엇이든. 늦지 않게 돌아오고, 다친 사람 없이 돌아온다.
   giver_rank: leader
+  party: squad
   supplies: { medicine: 5 }
   deadline_hours: 10
   requirements:
@@ -32,6 +33,7 @@
   where: hospital_ruins
   briefing: 남민호를 앞세워 옛 시립병원 엘리베이터 통로로 지하에 내려간다. 약제실까지 가는 길을 확인하고 밧줄을 새로 건다. 하재문이 긁힌 곳이니 아무도 혼자 두지 않는다.
   giver_rank: leader
+  party: squad
   deadline_hours: 14
   requirements:
     - check: stealth

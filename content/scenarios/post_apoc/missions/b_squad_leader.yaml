@@ -7,6 +7,7 @@
   armed: true
   briefing: 분대를 이끌고 구시가 상가를 한 줄씩 훑는다. 겨울에 땔 것과 먹을 것을 찾아 온다. 차영만이 들어간 북쪽 골목은 둘 이상이 아니면 들어가지 않는다. 늦지 않게 정문으로 돌아온다.
   giver_rank: officer
+  party: squad
   supplies: { food: 12 }
   deadline_hours: 12
   requirements:
@@ -36,6 +37,7 @@
   armed: true
   briefing: 남상구가 말한 펌프 부품이 정수장에 남아 있는지 보고 온다. 나루상단이 지키는 곳이니 싸우지 말고, 들키면 물 사러 온 척한다. 어디에 무엇이 있는지만 적어 온다.
   giver_rank: officer
+  party: squad
   deadline_hours: 12
   requirements:
     - check: stealth
@@ -66,6 +68,7 @@
   armed: true
   briefing: 약조에 따라 청솔형제단 정찰조와 함께 붉은연합이 차지한 맞닿은 구역을 엿보고 온다. 앞은 청솔이 서고 뒤는 정찰대가 받친다. 본 것은 표승민이 청솔형제단의 반격 준비에 넘긴다.
   giver_rank: officer
+  party: squad
   deadline_hours: 14
   requirements:
     - check: stealth
@@ -81,6 +84,7 @@
   armed: true
   briefing: 지하 교실 아이 둘이 열이 내리지 않는다. 옛 시립병원 약국 쪽에 해열제가 남았는지 뒤져 온다. 병동 안쪽은 감염체가 모이는 곳이다. 약국 너머로는 들어가지 않는다.
   giver_rank: officer
+  party: squad
   supplies: { medicine: 3 }
   deadline_hours: 14
   urgent: true

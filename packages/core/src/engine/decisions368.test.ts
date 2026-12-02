@@ -79,7 +79,7 @@ describe("함께 걷던 사람 (12-368)", () => {
     const w = world();
     const commander = content.roles.role_a_grunt!.commander!;
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
-    const tid = w.state().offers!.templateIds[0]!;
+    const tid = w.state().offers!.templateIds.find((id) => (content.missions[id]?.party ?? "solo") === "solo")!;
     expect(w.executeTool("assign_mission", { template_id: tid }).ok).toBe(true);
     const mate = "a_jiho";
     w.executeTool("npc_presence", { npc_id: mate, action: "enter" });
@@ -99,7 +99,7 @@ describe("함께 걷던 사람 (12-368)", () => {
     const w = world();
     const commander = content.roles.role_a_grunt!.commander!;
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
-    const tid = w.state().offers!.templateIds.find((id) => !content.missions[id]?.buddy)!;
+    const tid = w.state().offers!.templateIds.find((id) => (content.missions[id]?.party ?? "solo") === "solo")!;
     expect(w.executeTool("assign_mission", { template_id: tid }).ok).toBe(true);
     expect(Object.values(w.state().bonds).some((b) => b.kind === "buddy")).toBe(false);
     const me = w.state().characters[w.state().playerId]!;

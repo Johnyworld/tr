@@ -39,6 +39,7 @@
   where: riverside
   briefing: 강변 공장 지대의 멈춘 기계에서 베어링, 전선, 쓸 만한 볼트를 뜯어 온다. 쇠 끊는 소리가 멀리 간다. 늦지 않게 돌아온다.
   giver_rank: squad_leader
+  party: pair
   deadline_hours: 12
   requirements:
     - check: sense_danger

@@ -3,9 +3,9 @@
   title: 부두 망루 당번
   # 작전: 무기고가 무기·탄약을 빌려준다 (기획서 4.8)
   armed: true
-  buddy: true
   briefing: 부두 망루에서 밤바다를 본다. 불빛이 보이면 알리고, 몰래 배를 대는 자가 있으면 손을 들게 한다.
   giver_rank: squad_leader
+  party: pair
   deadline_hours: 14
   requirements:
     - activity: guard_duty
@@ -51,9 +51,9 @@
   title: 나루상단 거래선 호위
   # 작전: 무기고가 무기·탄약을 빌려준다 (기획서 4.8)
   armed: true
-  buddy: true
   briefing: 나루상단의 배가 섬 부두에 닿으면 맞아서 탄약 상자를 넘기고 통조림을 받는다. 상단 뱃사람과 사적인 말을 하지 않는다.
   giver_rank: squad_leader
+  party: pair
   deadline_hours: 12
   requirements:
     - check: sense_danger

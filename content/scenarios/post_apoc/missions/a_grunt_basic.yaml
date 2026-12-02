@@ -8,9 +8,9 @@
   # 작전: 무기고가 무기·탄약을 빌려준다 (기획서 4.8)
   armed: true
   # 2인 1조 (기획서 7.9)
-  buddy: true
   briefing: 동쪽 초소에서 보초를 서며 담장 너머를 감시한다. 이상이 있으면 바로 보고한다.
   giver_rank: squad_leader
+  party: pair
   deadline_hours: 12
   requirements:
     - activity: guard_duty
@@ -30,6 +30,7 @@
   armed: true
   briefing: 거점 근처 폐건물에서 쓸 만한 물자를 찾아 온다. 늦지 않게 돌아온다.
   giver_rank: squad_leader
+  party: pair
   supplies: { food: 8 }
   deadline_hours: 10
   requirements:
@@ -43,10 +44,10 @@
   # 작전: 무기고가 무기·탄약을 빌려준다 (기획서 4.8)
   armed: true
   # 2인 1조 (기획서 7.9)
-  buddy: true
   briefing: 북쪽 고가도로 주변의 감염체와 붉은연합의 움직임을 살피고 들키지 않게 돌아온다.
   unseen: true
   giver_rank: squad_leader
+  party: squad
   deadline_hours: 12
   requirements:
     - check: sense_danger
@@ -60,6 +61,7 @@
   armed: true
   briefing: 남쪽 텃밭에서 밭일하는 사람들을 지킨다. 담장이 무너진 쪽이라 감염체와 좀도둑을 조심한다.
   giver_rank: squad_leader
+  party: pair
   deadline_hours: 10
   requirements:
     - activity: guard_duty
@@ -90,6 +92,7 @@
   armed: true
   briefing: 의무실 약이 바닥났다. 옛 시립병원에 들어가 쓸 만한 약을 찾아 온다. 감염체가 많으니 소리를 내지 않는다.
   giver_rank: squad_leader
+  party: pair
   supplies: { medicine: 3 }
   deadline_hours: 14
   requirements:
@@ -107,9 +110,9 @@
   # 작전: 무기고가 무기·탄약을 빌려준다 (기획서 4.8)
   armed: true
   # 2인 1조 (기획서 7.9)
-  buddy: true
   briefing: 붉은연합이 차지한 맞닿은 구역에 숨어 들어가 경계와 병력 배치를 살피고 돌아온다. 반격 준비에 쓰인다.
   giver_rank: squad_leader
+  party: squad
   deadline_hours: 12
   requirements:
     - check: sense_danger
@@ -125,10 +128,10 @@
   # 작전: 무기고가 무기·탄약을 빌려준다 (기획서 4.8)
   armed: true
   # 2인 1조 (기획서 7.9)
-  buddy: true
   briefing: 붉은연합이 차지한 구역에 몰래 들어가 쌓아 둔 보급품을 털거나 망가뜨린다. 들키면 끝이다.
   unseen: true
   giver_rank: squad_leader
+  party: squad
   supplies: { food: 15, ammo: 20 }
   deadline_hours: 16
   requirements:

@@ -16,7 +16,8 @@ import { occupationOf } from "../game/occupation.ts";
 import { changeStanding } from "./growth.ts";
 import { issueArmory, issueOutfit, returnArmory } from "./armory.ts";
 import { playerCalls } from "../game/acquaintance.ts";
-import { assignBuddy, releaseBuddies } from "./companionTools.ts";
+import { assignBuddy, assignSquad, releaseBuddies } from "./companionTools.ts";
+import { leaderOf } from "../rules/company.ts";
 import { disciplineOf, hasAccess } from "../game/culture.ts";
 import { josa } from "../text.ts";
 import { neighbors } from "../sim/war.ts";
@@ -236,13 +237,22 @@ const assignMission = defineTool({
     const cargoLine =
       (cargo.length ? `\n짐을 받았다: ${cargo.map(([id, q]) => `${ctx.content.items[id]?.name ?? id} ×${q}`).join(", ")} (맡은 짐이다. 임무 자리에서 일을 하면 넘긴다)` : "") +
       (collects.length ? `\n받아 올 값: ${collects.map(([id, q]) => `${ctx.content.items[id]?.name ?? id} ×${q}`).join(", ")} (${cargo.length ? "짐을 넘기면" : "임무 판정에 성공하면"} 상대가 건넨다. 보고 때 상관에게 넘겨야 완수, 지니지 않았으면 일부 완수)` : "");
-    // 2인 1조: 같은 무리 동료 하나가 짝으로 붙는다 (기획서 7.9)
-    const buddy = template.buddy ? assignBuddy(ctx, mission.id, commander.id) : null;
+    // 인원 (12-384): 분대 임무면 분대가, 짝 임무면 같은 무리 동료 하나(같은 분대 먼저)가 붙는다. 분대가 없는 자리면 짝으로
+    const squad = template.party === "squad" ? assignSquad(ctx, mission.id) : null;
+    const wantsPair = template.party === "pair" || (template.party === "squad" && !squad);
+    const buddy = wantsPair ? assignBuddy(ctx, mission.id, commander.id) : null;
+    const after = ctx.store.getState();
+    const lead = squad?.joined.length ? leaderOf(after, ctx.content) : null;
+    const squadLine = squad
+      ? squad.joined.length
+        ? `\n분대: ${squad.joined.map((id) => playerCalls(after, ctx.content, id)).join(", ")}이 이 임무 동안 함께 다닌다 (동행). ${lead && lead.id !== after.playerId ? `${josa(playerCalls(after, ctx.content, lead.id), "이/가")} 이끈다: 갈 곳과 길은 그 사람이 정한다 (상태의 '이끄는 사람').` : "주인공이 이끈다: 갈 곳은 플레이어가 정한다."} 임무가 끝나면 자기 자리로 돌아간다.${squad.missing.length ? ` 빠진 사람: ${squad.missing.map((m) => `${playerCalls(after, ctx.content, m.id)}(${m.why})`).join(", ")}.` : ""}`
+        : `\n분대: 지금 함께 나설 분대원이 없다 (${squad.missing.map((m) => `${playerCalls(after, ctx.content, m.id)}: ${m.why}`).join(", ")}). 혼자 나선다 (불이익 없음). 분대를 지어내지 않는다.`
+      : "";
     // 작전이면 무기고가 무기·탄약을 빌려준다 (기획서 4.8)
     const armoryLine = issueArmory(ctx, mission);
     // 바깥 일이면 나갈 채비 (12-365): 지니지 않은 것만
     const outfitLine = outsideMission(state, ctx.content, template.where) ? issueOutfit(ctx) : null;
-    const buddyLine = (armoryLine ? `\n${armoryLine}` : "") + (outfitLine ? `\n${outfitLine}` : "") + (buddy ? `\n짝: ${josa(`${playerCalls(ctx.store.getState(), ctx.content, buddy)}(${buddy})`, "이/가")} 이 임무 동안 함께 다닌다 (2인 1조). 임무가 끝나면 자기 자리로 돌아간다.` : template.buddy ? "\n짝: 이 임무는 둘이 짝지어 나서는 것이 규칙인데, 지금은 곁에 붙일 여유 인원이 없어 혼자 나선다 (불이익 없음). 상관이 그렇게 한마디 하는 정도로만 서술하고 짝을 지어내지 않는다." : "");
+    const buddyLine = (armoryLine ? `\n${armoryLine}` : "") + (outfitLine ? `\n${outfitLine}` : "") + squadLine + (buddy ? `\n짝: ${josa(`${playerCalls(ctx.store.getState(), ctx.content, buddy)}(${buddy})`, "이/가")} 이 임무 동안 함께 다닌다 (2인 1조). 임무가 끝나면 자기 자리로 돌아간다.` : wantsPair ? "\n짝: 이 임무는 둘이 짝지어 나서는 것이 규칙인데, 지금은 곁에 붙일 여유 인원이 없어 혼자 나선다 (불이익 없음). 상관이 그렇게 한마디 하는 정도로만 서술하고 짝을 지어내지 않는다." : "");
     // 가는 길 (플레이 테스트 11: "남쪽 텃밭"이 어디로 이어지는지 몰라 반나절을 헤맸다)
     const route = mission.place?.zone && state.playerZone ? routeBetween(ctx.content, state.playerZone, mission.place.zone) : null;
     const routeLine = route && route.length > 1 ? `\n가는 길: ${route.map((z) => `${ctx.content.locations[z]?.name ?? z}(${z})`).join(" → ")}` : mission.place?.zone && route === null ? "\n가는 길: 지금 아는 길로는 닿지 않는다" : "";

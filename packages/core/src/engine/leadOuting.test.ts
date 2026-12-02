@@ -317,3 +317,59 @@ describe("무리 동행이면 채비 (12-383)", () => {
   });
 });
 
+describe("임무의 인원 (12-384)", () => {
+  function offered(roleId: string, template: string) {
+    const m = new WorldManager({ savesDir: mkdtempSync(join(tmpdir(), "trpg-party-")), content, rngFactory: () => createSeededRng(7) });
+    const w = m.create("mcp", roleId, choice);
+    const commander = content.roles[roleId]!.commander!;
+    w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
+    w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: [template] });
+    return w;
+  }
+
+  it("분대원이 분대 임무를 받으면 분대장과 같은 분대 동료가 붙고 분대장이 이끈다. 보고하면 돌아간다", () => {
+    expect(content.missions.front_recon!.party).toBe("squad");
+    const w = offered(ROLE, "front_recon");
+    const r = w.executeTool("assign_mission", { template_id: "front_recon" });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(text(r)).toContain("분대:");
+    expect(w.state().companions).toContain(LEADER);
+    expect(w.state().bonds[LEADER]).toMatchObject({ kind: "squad" });
+    expect(leaderOf(w.state(), content).id).toBe(LEADER);
+    const joined = w.state().companions.filter((id) => w.state().bonds[id]?.kind === "squad");
+    const rep = w.executeTool("report_mission", { final: true });
+    expect(rep.ok, rep.ok ? "" : rep.error).toBe(true);
+    for (const id of joined) expect(w.state().companions).not.toContain(id);
+  });
+
+  it("분대장이 분대 임무를 받으면 자기 분대가 붙고 주인공이 이끈다", () => {
+    const role = content.roles.role_a_squad_leader!;
+    const t = Object.values(content.missions).find((m) => m.party === "squad" && role.missions.includes(m.id));
+    expect(t).toBeDefined();
+    const w = offered("role_a_squad_leader", t!.id);
+    const r = w.executeTool("assign_mission", { template_id: t!.id });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    const squadIds = w.state().companions.filter((id) => role.squad!.includes(id));
+    expect(squadIds.length).toBeGreaterThan(0);
+    expect(leaderOf(w.state(), content).id).toBe(w.state().playerId);
+  });
+
+  it("짝 임무는 같은 분대 동료를 먼저 붙인다", () => {
+    const w = offered(ROLE, "guard_east_post");
+    expect(w.executeTool("assign_mission", { template_id: "guard_east_post" }).ok).toBe(true);
+    const [buddy] = w.state().companions.filter((id) => w.state().bonds[id]?.kind === "buddy");
+    expect(content.roles[ROLE]!.squad_mates).toContain(buddy);
+  });
+
+  it("분대장을 청해 붙일 때 분대원이 이 구역에 있으면 데려갈지(squad) 혼자인지(alone) 꼭 정한다", () => {
+    const w = world();
+    w.executeTool("npc_presence", { npc_id: LEADER, action: "enter" });
+    const none = w.executeTool("pair_up", { target: LEADER, accept: true, why: "수색" });
+    expect(none.ok).toBe(false);
+    expect(text(none)).toContain("alone");
+    const alone = w.executeTool("pair_up", { target: LEADER, accept: true, why: "수색", alone: "분대는 오늘 보초라 혼자 나선다" });
+    expect(alone.ok, alone.ok ? "" : alone.error).toBe(true);
+    expect(w.state().companions).toContain(LEADER);
+  });
+});
+

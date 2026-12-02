@@ -3,9 +3,9 @@
 - id: clear_overrun
   title: 감염체 소탕
   armed: true
-  buddy: true
   briefing: 우리 땅에 감염체가 몰려들었다. 둘씩 붙어 다니며 하나씩 끌어내 처리한다. 총은 아낀다. 총소리가 더 부른다.
   giver_rank: squad_leader
+  party: pair
   deadline_hours: 12
   urgent: true
   clears: 1

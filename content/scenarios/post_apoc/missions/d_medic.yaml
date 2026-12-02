@@ -59,6 +59,7 @@
   where: old_town
   briefing: 구시가의 옛 약국과 병원 의원 자리를 뒤져 붕대, 소독약, 남은 알약을 찾아 온다. 늦지 않게 돌아온다.
   giver_rank: squad_leader
+  party: pair
   supplies: { medicine: 4 }
   deadline_hours: 10
   requirements:
@@ -74,6 +75,7 @@
   where: hospital_ruins
   briefing: 남민호와 함께 옛 시립병원에 들어가 지하 약제실 쪽을 살핀다. 감염체가 많으니 소리를 내지 않는다. 무리하지 말고 길만 확인해도 된다.
   giver_rank: squad_leader
+  party: pair
   supplies: { medicine: 8 }
   deadline_hours: 14
   requirements:
@@ -100,6 +102,7 @@
   where: riverside
   briefing: 어젯밤 강변 공장 지대에서 교전이 있었다. 남은 부상자가 있으면 어느 쪽이든 응급처치를 하고 데려온다. 총소리가 나면 바로 물러난다.
   giver_rank: squad_leader
+  party: pair
   deadline_hours: 10
   urgent: true
   requirements:

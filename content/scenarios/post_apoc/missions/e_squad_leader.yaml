@@ -5,6 +5,7 @@
   where: rest_stop
   briefing: 물통과 통조림을 실은 짐마차를 고속도로 휴게소까지 호위해 주유소 지붕 밑에 짐을 부린다. 칠판지기에게 바깥 소식을 받아 적어 온다. 늦지 않게 돌아온다.
   giver_rank: squad_leader
+  party: squad
   repays_debt: 2
   deadline_hours: 12
   requirements:
@@ -52,6 +53,7 @@
   where: power_plant
   briefing: 차문석이 죽은 뒤로 발전소 길은 아무도 다시 그리지 않았다. 분대를 데리고 먼저 걸으며 매복 자리와 굴다리의 감염체를 살피고, 짐마차가 돌아갈 샛길을 표시해 온다.
   giver_rank: squad_leader
+  party: pair
   deadline_hours: 12
   requirements:
     - check: survival
@@ -64,6 +66,7 @@
   where: water_plant
   briefing: 펌프가 서 있는 밤 동안 정수장 문을 지킨다. 물을 사러 온 사람은 무리를 묻지 않는다. 문 안에서 총을 꺼내는 사람만 막는다. 펌프실 쪽 창고 뒷문도 함께 돈다.
   giver_rank: squad_leader
+  party: pair
   deadline_hours: 14
   requirements:
     - activity: guard_duty
@@ -74,6 +77,7 @@
   where: outside
   briefing: 고속도로 톨게이트 근처에 사는 떠돌이 도적 떼가 다시 짐을 노린다는 말이 돈다. 분대를 데리고 가서 그들이 길목을 비우게 만든다. 죽이라는 게 아니다. 길이 비면 된다.
   giver_rank: squad_leader
+  party: squad
   deadline_hours: 16
   requirements:
     - check: tactics

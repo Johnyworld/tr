@@ -28,16 +28,18 @@
 - id: c_sl_prisoner_transfer
   title: 포로 이송
   where: c_warehouse
+  needs_captive: true
   # 작전: 무기고가 무기·탄약을 빌려준다 (기획서 4.8)
   armed: true
-  briefing: 수용소의 포로 둘을 거점 지하로 옮긴다. 도망치게 두면 조장이 대신 갇힌다. 포로와 말을 섞지 않는다.
+  briefing: 수용소의 포로를 묶은 채 꺼내 거점 지하로 옮긴다. 도망치게 두면 조장이 대신 갇힌다. 포로와 말을 섞지 않는다.
   giver_rank: officer
   deadline_hours: 10
   requirements:
     - check: intimidate
       min_outcome: partial
-    - activity: travel
-      minutes: 60
+    # 수용소의 우리 포로를 with로 꺼내 끌고 가 거점에 넘긴다 (12-376, PT48 j: 혼자 오가기만 해도 완수됐다)
+    - goal: 포로를 끌고 가 거점에 넘기기
+      escort: true
 
 - id: c_sl_squad_quota
   title: 사조 할당량

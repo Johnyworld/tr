@@ -30,7 +30,7 @@ const missionRequirementSchema = z.union([
   z.strictObject({ activity: z.enum(ACTIVITIES), minutes: z.number().int().positive() }),
   /** alts: 이 판정 대신 써도 되는 판정 (배정할 때 시나리오의 mission_move_groups에서 복사) */
   z.strictObject({ check: z.string(), min_outcome: z.enum(["success", "partial"]), alts: z.array(z.string()).optional() }),
-  z.strictObject({ goal: z.string() }),
+  z.strictObject({ goal: z.string(), escort: z.boolean().optional() }),
   z.strictObject({ bring: z.string(), quantity: z.number().int().positive() }),
   z.strictObject({ deliver: z.string(), quantity: z.number().int().positive() }),
 ]);

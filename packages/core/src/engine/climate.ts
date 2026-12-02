@@ -28,7 +28,7 @@ export { welcomedAsGuest } from "../rules/place.ts";
  * - 냉기가 per_step 쌓일 때마다 추위 트랙이 오르고, 따뜻한 곳에서 빠지면 풀린다. 주인공만 계산한다
  */
 
-const climateOf = (content: Content) => content.scenario.body?.cold?.climate;
+export const climateOf = (content: Content) => content.scenario.body?.cold?.climate;
 
 /** 불 땐 거처: 우리 무리 땅이고 무리의 연료가 넉넉하다 (body.cold.shelter) */
 export function heatedHere(content: Content, state: GameState): boolean {
@@ -184,6 +184,37 @@ function residentsColdCap(ctx: ToolContext, factionId: string, levels: readonly 
   return i >= 0 ? i : null;
 }
 
+
+/**
+ * 추위가 위험 바로 앞에 닿는가 (12-376 사용자 결정, PT48 d·h·i: 긴 잠 한 번에 의식장애·사망까지 갔다).
+ * from~to 동안 바깥 추위를 견디면 추위 트랙이 무력화(증상 incapacitates)·죽음 단계 바로 앞 단계에 처음 닿는지만 본다 (상태는 바꾸지 않는다).
+ * 닿으면 to(그 시각까지는 견딘다). 우리 거점 실내처럼 한도에서 멈추는 곳, 이미 그 단계 이상이면 null
+ */
+export function coldDangerBy(content: Content, state: GameState, activity: Activity | string, from: number, to: number, who: string = state.playerId): number | null {
+  const c = climateOf(content);
+  const track = content.scenario.body?.cold?.track;
+  const me = state.characters[who];
+  if (!c || !track || !me || me.dead || to <= from) return null;
+  const levels = trackOf(content.scenario, track).levels;
+  const symptoms = content.scenario.symptoms ?? [];
+  const danger = levels.findIndex((l) => l.fatal || (l.symptoms ?? []).some((id) => symptoms.find((x) => x.id === id)?.incapacitates));
+  if (danger <= 0) return null;
+  const warn = danger - 1;
+  const index = Math.max(0, levels.findIndex((l) => l.id === me.conditions[track]));
+  if (index >= warn) return null;
+  let load = state.coldLoad[me.id] ?? 0;
+  for (let t = from; t < to; ) {
+    const end = Math.min(to, nextBoundary(t));
+    const f = feelsLike(content, state, activity, t, me.id);
+    if (!f) return null;
+    // 지붕 아래면 한도에서 멈출 수 있다 (exposeOne의 거점 한도): 바깥만 본다
+    if (f.indoor) return null;
+    const hours = (end - t) / 60;
+    load += f.value < c.comfort ? (c.comfort - f.value) * hours : -(f.value >= c.warm ? c.warm_rate : c.mild_rate) * hours;
+    t = end;
+  }
+  return load >= c.per_step && index + Math.floor(load / c.per_step) >= warn ? to : null;
+}
 
 export function exposeToCold(ctx: ToolContext, activity: Activity | string, from: number, to: number): ToolDisplayEvent[] {
   const state = ctx.store.getState();

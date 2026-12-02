@@ -1,3 +1,4 @@
+import { gateClosedTo } from "../rules/admission.ts";
 import { pairOfferLine } from "./companionTools.ts";
 import { createPartyCheck, PARTY_INTERRUPT, runPartyInterrupt, runPartySightings } from "./partySight.ts";
 import {heldOf, heldKind, welcomeRescued } from "../rules/held.ts";
@@ -16,7 +17,7 @@ import { exposeToFatigue } from "./fatigue.ts";
 import { deliverPrisoners, escapeRule, releasePlayer } from "./captivity.ts";
 import { BELIEF_SOURCE_LABELS } from "../game/belief.ts";
 import { againstSetting, rollBlowup, rollHear, rollLeak } from "../rules/self.ts";
-import { exposeToCold, changeClothes, soak, ignitionFor, ignitionProblem } from "./climate.ts";
+import { coldDangerBy, exposeToCold, changeClothes, soak, ignitionFor, ignitionProblem } from "./climate.ts";
 import { checkNeed, checkNeedIds, checkNeedsGuide, needExtraMinutes, needItem } from "../rules/needs.ts";
 import { opponentHarm } from "./opposition.ts";
 import { calmAfterSleep, fearTagIds, frighten, FRIGHT_CAUSES } from "./fear.ts";
@@ -65,7 +66,7 @@ import {
 import { DEED_TAG_LABELS, deedTagSchema, privacySchema } from "../game/reputation.ts";
 import { idEnum, type Scenario } from "../scenario/schema.ts";
 import { conditionPenalty, harmTrack, levelOf, moveIds, statIds, worsen } from "../scenario/scenario.ts";
-import { createInterruptChecks, fastForward } from "../sim/fastForward.ts";
+import { createInterruptChecks, fastForward, type InterruptCheck } from "../sim/fastForward.ts";
 import { rollPlayerCheck } from "./checks.ts";
 import { recordDeed, spottedEntering } from "./reputationTools.ts";
 import { runAfterTimeAdvance } from "./turnStart.ts";
@@ -94,7 +95,7 @@ import type { GameState } from "../game/state.ts";
 import type { Content } from "../content/schemas.ts";
 import { hurtResentment, reduceHarm, wrongedResentment } from "../rules/damage.ts";
 import { enterScene } from "./extras.ts";
-import {searchSpot, comesAlong, undecidedWalkers, pursuers, directionTo, knowsZone, roadTo, currentPlace, nearestRoad, peopleAt, placeById, placeChoices, resolvePlace, unknownDoors, doorLabel, knowsPlace, stepsBetween, whereIs, npcPlaceAt, type Place, whereLabel, arrivalPlace, movePlayer } from "../rules/place.ts";
+import {searchSpot, knownPath, depthAt, comesAlong, undecidedWalkers, pursuers, directionTo, knowsZone, roadTo, currentPlace, nearestRoad, peopleAt, placeById, placeChoices, resolvePlace, unknownDoors, doorLabel, knowsPlace, stepsBetween, whereIs, npcPlaceAt, type Place, whereLabel, arrivalPlace, movePlayer } from "../rules/place.ts";
 
 /**
  * 턴 진행의 유일한 입구 (기획서 11.6 take_action). 두 플레이 모드가 같은 함수를 쓴다.
@@ -438,7 +439,7 @@ export const PLACE_MOVE_MINUTES = 5;
  * 같은 구역 안의 장소로 옮긴다 (공통 규칙 15). along: 동행 말고 함께 가는 장면의 인물 (comesAlong).
  * 바닥의 물건은 장소마다 남는다. 돌려줄 한 줄
  */
-function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved: readonly string[] = [], pending: readonly string[] = [], walking: readonly string[] = []): string {
+function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved: readonly string[] = [], pending: readonly string[] = [], walking: readonly string[] = [], passing: readonly Place[] = []): string {
   const { store, content } = ctx;
   const s0 = store.getState();
   const from = currentPlace(s0, content)?.id ?? null;
@@ -451,6 +452,8 @@ function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved
   const bound = along.filter((id) => !involved.includes(id) && !s0.companions.includes(id));
   // 모르던 곳에 들어서면 그곳이 무엇인지 알게 된다 (설계 목록 C-1)
   const fresh = !!to && !knowsPlace(s0, content, s0.playerZone, to.id);
+  // 가운데 칸을 하나씩 지나간다 (12-376): 지나간 곳으로 남는다
+  for (const p of passing) movePlayer(ctx, { zone: s0.playerZone!, place: p.id }, "walk", { with: along, walking });
   movePlayer(ctx, { zone: s0.playerZone!, place: to?.id ?? null }, "walk", { with: along, walking });
   // 이웃 장소 5분, 한 칸 더 멀 때마다 5분 (장소 개편)
   const steps = stepsBetween(s0, content, from, to?.id ?? null);
@@ -459,7 +462,8 @@ function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved
   const s = store.getState();
   const calls = (ids: string[]) => ids.map((id) => `${playerCalls(s, content, id)}(${id})`).join(", ");
   const people = to ? peopleAt(s, content, s.playerZone, to.id) : [];
-  const where = to ? `${josa(to.name, "으로/로")} 옮겼다 (${to.indoor ? "실내" : "바깥"}${to.road ? ", 길" : ""}, ${minutes}분).` : `옮겼다 (${minutes}분).`;
+  const through = passing.length ? `${josa(passing.map((p) => p.name).join(" → "), "을/를")} 지나 ` : "";
+  const where = to ? `${through}${josa(to.name, "으로/로")} 옮겼다 (${to.indoor ? "실내" : "바깥"}${to.road ? ", 길" : ""}, ${minutes}분).` : `옮겼다 (${minutes}분).`;
   return [
     where,
     fresh && to ? `처음 들어선 곳이다: ${to.id} ${to.name}${to.description ? ` (${to.description})` : ""}. 이제 이곳을 안다.` : "",
@@ -472,6 +476,11 @@ function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved
     people.length ? `지금 이곳에 있을 사람: ${calls(people)} (장면에 들이려면 npc_presence).` : "",
   ].filter(Boolean).join(" ");
 }
+
+/** 몸이 위험해 긴 활동이 끊긴 표시 (12-376) */
+const BODY_INTERRUPT = "몸이 위험하다";
+/** 몸 상태로 끊는 활동: 그 자리에서 시간을 흘려보내는 일 */
+const BODY_WATCH: readonly string[] = ["sleep", "wait", "rest", "guard_duty"];
 
 export function takeAction(input: TakeActionInput, ctx: ToolContext): TakeActionResult {
   // 연습 대련 이야기의 판정이면 방어구·무기가 닳지 않는다 (플레이 테스트 13)
@@ -807,6 +816,7 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   // 장소 옮기기 (12-244, 공통 규칙 15): 같은 구역 안에서 5분. 길 위의 일은 없다. 옮긴 장소에서 이번 행동을 한다
   // 검증은 모두 상태를 바꾸기 전에 한다 (PT14 동무조: 들인 사람을 target으로 둔 place_to가 그 사람을 장면에서 빼 다음 호출이 오류가 됐다)
   let placeMove: { to: Place | null; along: string[]; involved: string[] } | null = null;
+  let passing: Place[] = [];
   if (input.place_to !== null) {
     if (input.move_to) return { ok: false, error: "구역을 옮기는 move_to와 장소를 옮기는 place_to는 함께 쓰지 않는다. 구역을 옮긴 뒤 다음 행동에서 장소를 고른다 (시간은 흐르지 않았다)." };
     // 잠입 중에는 잠입으로만 들고 난다: 잠입 깊이와 지금 장소가 늘 같다 (B③)
@@ -824,7 +834,15 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     // 장소는 이웃으로 한 칸씩만 옮긴다 (12-352, 사용자 결정: 아는 곳이어도 지금 자리와 이어져 있지 않으면 한 번에 가지 않는다). 적 땅에서는 처음부터 그랬다 (B③ 12-273, 장소 개편에서 이웃으로. PT16~19 졸병: 담 밖에서 수용소 철망 앞까지 곧장 갔다).
     // 지나는 장소마다 그곳 사람이 알아볼 수 있다 (12-271)
     const herePlace = currentPlace(start, content);
-    if (herePlace && stepsBetween(start, content, herePlace.id, to.id) > 1) {
+    // 담 문을 지키는 무리의 담 안은 식구·손님이 아니면 그냥 들지 못한다 (12-376 사용자 결정). 판정을 걸고 몰래 넘는 것은 된다
+    if (to && !input.check) {
+      const closed = gateClosedTo(start, content, depthAt(start, content), depthAt(start, content, to.id));
+      if (closed) return { ok: false, error: `${closed}의 담 안은 식구나 손님이 아니면 그냥 들어갈 수 없다. 문지기와 이야기해 들어갈 허락을 받거나, 몰래 넘으려면 판정(check)을 건다 (시간은 흐르지 않았다).` };
+    }
+    // 아는 장소로 이어진 길이면 한 번에 가되 가운데 칸을 하나씩 지나간다 (12-376 사용자 결정, PT48: 칸마다 호출이 하나씩 들었다). 적 땅은 그대로 한 칸씩
+    const via = herePlace && to && stepsBetween(start, content, herePlace.id, to.id) > 1 && !hostileHere(ctx) ? knownPath(start, content, herePlace.id, to.id) : null;
+    if (via?.length) passing = via.map((id) => placeById(start, content, id)).filter((p): p is Place => !!p);
+    if (herePlace && !via && stepsBetween(start, content, herePlace.id, to.id) > 1) {
       const doors = unknownDoors(start, content);
       // 거칠 칸은 그리로 가는 가장 짧은 길의 다음 칸만 (12-307, PT30 졸병: 이웃을 모두 늘어놓아 방금 떠난 칸까지 "거친다"로 나왔다)
       const left = stepsBetween(start, content, herePlace.id, to.id);
@@ -845,7 +863,9 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   const strayWith = input.with.find((id) => (!start.scene.present.includes(id) && !arriving.includes(id)) || id === start.playerId);
   if (strayWith) return { ok: false, error: `with의 ${josa(start.characters[strayWith] ? `${playerCalls(start, content, strayWith)}(${strayWith})` : strayWith, "은/는")} 장면에 없다. 함께하는 사람은 장면에 있는 인물이다 (시간은 흐르지 않았다).` };
   // 구역을 옮길 때 with의 사람은 함께 간다 (PT15). 갇힌 사람은 내가 함께 갇혀 달아날 때만 데려간다
-  const lockedWith = input.move_to && !heldOf(player) ? input.with.find((id) => !!heldOf(start.characters[id])) : undefined;
+  // 우리 무리가 여기 가둔 포로는 꺼내 끌고 간다 (12-376 사용자 결정, PT48 j: 포로 이송 임무에 포로를 데려갈 수 없었다)
+  const ownCaptive = (id: string) => { const h = heldOf(start.characters[id]); return !!h && !!player.factionId && h.by === player.factionId && h.zone === start.playerZone; };
+  const lockedWith = input.move_to && !heldOf(player) ? input.with.find((id) => !!heldOf(start.characters[id]) && !ownCaptive(id)) : undefined;
   if (lockedWith) return { ok: false, error: `${josa(playerCalls(start, content, lockedWith), "은/는")} 갇혀 있어 데려갈 수 없다. 먼저 풀어 줄 방법을 찾는다 (시간은 흐르지 않았다).` };
   // 동행은 늘 따라온다: leave에 넣어도 두고 갈 수 없으니 알린다 (12-375, PT48 j: leave에 넣은 동행·분대원이 말없이 따라왔다)
   const stayingCompanion = (input.move_to || placeMove) ? input.leave.find((id) => start.companions.includes(id)) : undefined;
@@ -954,7 +974,7 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   }
 
   // 장소 옮기기: 거절할 일을 모두 거른 뒤에 옮긴다 (막힌 행동의 이동·시간이 남지 않게)
-  if (placeMove) lines.push(movePlace(ctx, placeMove.to, placeMove.along, placeMove.involved, input.check ? [input.check.opponent, ...Object.values(start.activeStorylet?.cast ?? {}), ...fightMembersHere(start)].filter((id): id is string => !!id) : [], input.with));
+  if (placeMove) lines.push(movePlace(ctx, placeMove.to, placeMove.along, placeMove.involved, input.check ? [input.check.opponent, ...Object.values(start.activeStorylet?.cast ?? {}), ...fightMembersHere(start)].filter((id): id is string => !!id) : [], input.with, passing));
   for (const id of arriving) {
     if (store.getState().scene.present.includes(id)) continue;
     enterScene(ctx, id);
@@ -1587,7 +1607,14 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     const myBase = player.factionId ? baseOfNow(store.getState(), content, player.factionId) : null;
     const repelled = input.move_to === myBase ? chasing0.filter((id) => store.getState().characters[id]?.factionId !== player.factionId) : [];
     const chasing = chasing0.filter((id) => !repelled.includes(id));
-    const alongZone = [...comesAlong(start, content, null, input.with), ...chasing];
+    // 우리 포로를 꺼내 끌고 다니는 포로로 (장면에 다시 들인다)
+    for (const id of input.with.filter(ownCaptive)) {
+      store.append({ type: "npc_released", npcId: id });
+      store.append({ type: "npc_entered", npcId: id });
+      store.append({ type: "companion_joined", characterId: id, kind: "prisoner" });
+      lines.push(`${josa(playerCalls(store.getState(), content, id), "을/를")} 묶은 채 꺼내 끌고 간다.`);
+    }
+    const alongZone = [...comesAlong({ ...start, scene: store.getState().scene }, content, null, input.with), ...chasing];
     movePlayer(ctx, { zone: input.move_to, place: arrivalPlace(start, content, input.move_to, start.playerZone) }, "travel", { with: alongZone, walking: input.with });
     if (chasing.length && start.playerZone) chaseParties(ctx, start.playerZone, input.move_to, chasing);
     if (deposited) lines.push(`맡겨 둔 것을 돌려받고 떠났다: ${Object.entries(deposited).map(([id, n]) => `${content.items[id]?.name ?? id}${n > 1 ? ` ×${n}` : ""}`).join(", ")}.`);
@@ -2023,7 +2050,10 @@ export function advanceTime(ctx: ToolContext, activity: Activity, until: TimeSeg
       const midnight = dayOf(cursor) * MINUTES_PER_DAY;
       const segmentEnd = Math.min(target, midnight);
       const stops = slotOpensBetween(store.getState(), content, cursor, segmentEnd);
-      const result = fastForward({ state: store.getState(), start: cursor, until: segmentEnd, rng, stops, checks: createInterruptChecks(content.scenario, [createCampCheck(content, activity, deep), createPartyCheck(content, activity), createStoryletCheck(content, { asleep: activity === "sleep", activity })]) });
+      // 추위가 위험 바로 앞에 닿으면 끊는다 (12-376 사용자 결정): 잠·기다림·보초처럼 그 자리에서 시간을 보내는 일만
+      const segStart = cursor;
+      const coldCheck: InterruptCheck = ({ to: at }) => (BODY_WATCH.includes(activity) && coldDangerBy(content, store.getState(), exposure, segStart, at) !== null ? { kind: "disturbance", detail: BODY_INTERRUPT, at } : null);
+      const result = fastForward({ state: store.getState(), start: cursor, until: segmentEnd, rng, stops, checks: createInterruptChecks(content.scenario, [coldCheck, createCampCheck(content, activity, deep), createPartyCheck(content, activity), createStoryletCheck(content, { asleep: activity === "sleep", activity })]) });
       store.append({
         type: "time_advanced",
         activity,
@@ -2128,6 +2158,8 @@ export function advanceTime(ctx: ToolContext, activity: Activity, until: TimeSeg
           : `잠은 한 번에 ${MAX_SLEEP_MINUTES / 60}시간까지다. ${formatDuration(to - from)} 자고 정한 시각 전에 깼다${chained}.`
         : "한 번에 흘려보낼 수 있는 시간은 하루까지다. 정한 시각 전에 멈췄다.",
     );
+  } else if (interrupt?.detail === BODY_INTERRUPT) {
+    lines.push(`${josa(label, "이/가")} 끊겼다: 몸이 얼어 가 더 버티면 위험하다${activity === "sleep" ? " (추위에 떨다 깼다)" : ""}. 불을 피우거나, 지붕 아래로 들어가거나, 옷을 더 껴입는다. 그대로 이어 가면 정신을 잃을 수 있다.`);
   } else if (interrupt) {
     lines.push(
       `${josa(label, "이/가")} 중간에 끊겼다: ${interrupt.detail}. 정체는 아직 모른다. ` +

@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { GameEvent } from "../game/state.ts";
 import { fromFactionHeld } from "../rules/entrusted.ts";
-import { currentPlace, resolvePlace, zoneOf } from "../rules/place.ts";
+import { currentPlace, depthAt, doorLabel, placesIn, resolvePlace, zoneOf } from "../rules/place.ts";
 import { loadRealContent } from "../testing.ts";
 import { WorldManager } from "../world/manager.ts";
+import { coldDangerBy, feelsLike } from "./climate.ts";
 
 /** PT47·48 고침 (12-375) */
 const content = loadRealContent();
@@ -86,3 +87,68 @@ describe("일지 (12-375)", () => {
     expect(w.summaries({ kind: "scene" }).at(-1)!.text).not.toContain(stranger.name);
   });
 });
+
+describe("PT48 설계 결정 (12-376)", () => {
+  it("모르는 문이 구역 밖으로 뻗은 길이면 길이라는 것만 보인다", () => {
+    const w = world("role_l_wanderer");
+    const s = w.state();
+    const road = placesIn(s, w.content, s.playerZone).find((p) => p.road)!;
+    expect(doorLabel(s, w.content, road)).toContain("구역 밖으로 뻗은 길");
+    expect(doorLabel(s, w.content, road)).not.toContain(road.name);
+  });
+
+  it("담 문을 지키는 무리의 담 안은 식구·손님이 아니면 시간 없이 거절한다", () => {
+    const w = world("role_l_wanderer");
+    w.runCheat("~goto a_base");
+    const s = w.state();
+    const all = placesIn(s, w.content, s.playerZone);
+    // 담 문(깊이 1)과 맞닿은 담 밖 장소에 선다
+    const inner = all.find((p) => depthAt(s, w.content, p.id) === 1 && p.near.some((n) => depthAt(s, w.content, n) === 0))!;
+    expect(inner).toBeTruthy();
+    const outer = inner.near.find((n) => depthAt(s, w.content, n) === 0)!;
+    w.ctx().store.append({ type: "place_moved", from: s.playerPlace, to: outer });
+    const r = w.executeTool("take_action", { ...NO_ACTION, intent: "담 안으로 들어간다", place_to: doorNumberOrId(w, inner!.id) });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("담 안은 식구나 손님이 아니면");
+  });
+
+  it("제압 판정이 성공하면 쓰러뜨리지 않아도 묶는다", () => {
+    const w = world("role_l_wanderer");
+    const s = w.state();
+    const sp = w.executeTool("spawn_extra", { template: "a_scout", label: "수상한 사내", gender: null, age: null });
+    expect(sp.ok, sp.ok ? "" : sp.error).toBe(true);
+    const ex = w.state().scene.present.find((id) => w.state().characters[id]?.extra?.label === "수상한 사내")!;
+    expect(ex).toBeTruthy();
+    expect(w.executeTool("handle_prisoner", { target: ex, action: "bind" }).ok).toBe(false);
+    // 위협 판정이 그 사람을 상대로 성공한 기록 (주사위에 맡기지 않는다)
+    const now = w.ctx().store.getState();
+    now.checks["c_subdue"] = { checkId: "c_subdue", turn: now.turn, actorId: s.playerId, move: "intimidate", target: ex, outcome: "success" } as never;
+    const r = w.executeTool("handle_prisoner", { target: ex, action: "bind" });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+  });
+});
+
+describe("추위 (12-376)", () => {
+  it("바깥에서 추위가 위험(무력화) 바로 앞 단계에 닿을 때를 알아챈다. 지붕 아래·이미 그 단계면 아니다", () => {
+    const w = world("role_l_wanderer");
+    const s0 = w.state();
+    const outside = placesIn(s0, w.content, s0.playerZone).find((p) => !p.indoor)!;
+    w.ctx().store.append({ type: "place_moved", from: s0.playerPlace, to: outside.id });
+    const st = structuredClone(w.state());
+    st.characters[st.playerId]!.conditions.cold = "shiver";
+    st.coldLoad[st.playerId] = 29;
+    const day = 24 * 60;
+    // 바깥이 쾌적 기준보다 추운 한 시간을 고른다 (그 한 시간이면 한 칸 오른다)
+    let cold = st.time;
+    while (cold < st.time + day && (feelsLike(w.content, st, "wait", cold)?.value ?? 99) >= 8) cold += 30;
+    expect(cold).toBeLessThan(st.time + day);
+    expect(coldDangerBy(w.content, st, "wait", cold, cold + 60)).not.toBeNull();
+    st.characters[st.playerId]!.conditions.cold = "hypothermia";
+    expect(coldDangerBy(w.content, st, "wait", cold, cold + 60)).toBeNull();
+  });
+});
+
+function doorNumberOrId(w: ReturnType<typeof world>, id: string): string {
+  const s = w.state();
+  return resolvePlace(s, w.content, id) ? id : `문${currentPlace(s, w.content)!.near.indexOf(id) + 1}`;
+}

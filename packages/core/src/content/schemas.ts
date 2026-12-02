@@ -405,7 +405,8 @@ export function createContentSchemas(s: Scenario) {
     z.strictObject({ activity: z.enum(ACTIVITIES), minutes: z.number().int().positive() }),
     z.strictObject({ check: idEnum(moveIds(s)), min_outcome: z.enum(["success", "partial"]) }),
     /** 결과 조건 (플레이 테스트 11): 이야기 효과 mission_goal로 채운다. 데려오기(탈영병, 부상자)처럼 판정만으로는 알 수 없는 결과. label은 보여 줄 말 */
-    z.strictObject({ goal: z.string().min(1).max(60) }),
+    // escort (12-376): 끌고 다니던 포로를 우리 거점에 넘기면 채워진다 (포로 이송, PT48 j: 혼자 오가기만 해도 완수됐다)
+    z.strictObject({ goal: z.string().min(1).max(60), escort: z.boolean().optional() }),
     /** 찾아오기 (플레이 테스트 11): 보고할 때 이 무리 자원에 속하는 물건을 이만큼 지니고 있으면 채우고, 그 물건을 상관에게 건넨다 */
     z.strictObject({ bring: idEnum(s.resources.map((r) => r.id)), quantity: z.number().int().min(1).max(10) }),
     /** 배달 (플레이 테스트 11, F5): 임무 자리에서 임무 일을 할 때 이 물건을 지니고 있으면 넘기고 채운다 (받을 때 carries로 받은 짐) */
@@ -501,6 +502,8 @@ export function createContentSchemas(s: Scenario) {
      * 같은 것(먹을 것은 아무 먹을 것, 물처럼 자원이 붙은 것은 같은 자원)을 이미 지녔으면 주지 않는다. 자원이 붙은 것은 무리 창고에서 하나씩 빠지고, 모자라면 주지 않는다
      */
     outfit: z.record(contentIdSchema, z.number().int().min(1)).optional(),
+    /** 담 문을 지킨다 (12-376 사용자 결정): 이 무리 거점의 담 안에는 식구·손님·사이좋은 무리 사람만 그냥 든다. 장터·진료소처럼 누구나 드는 곳은 두지 않는다 */
+    guards_gate: z.boolean().optional(),
     /**
      * 포상 (12-171): 임무 보고로 공적이 every의 배수를 새로 넘을 때마다 items에서 하나.
      * 무리 식량이 hungry_days일치 아래면 말뿐인 포상 (상관의 존중 +1)

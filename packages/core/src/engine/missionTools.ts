@@ -162,14 +162,6 @@ function weakAt(content: Content, me: Character, move: string): boolean {
   return ability + effectiveSkill(content, me, move) < 0;
 }
 
-/** 이야기가 열려 있으면 임무를 받거나 보고하기 전에 먼저 받는다 (12-240, A1: 같은 묶음의 보고가 이야기보다 먼저 끝났다) */
-export function storyOpenError(ctx: ToolContext): string | null {
-  const active = ctx.store.getState().activeStorylet;
-  if (!active) return null;
-  const s = storyletOf(ctx.store.getState(), ctx.content, active.id);
-  const title = s ? storyTitle(ctx.store.getState(), ctx.content, s) : active.id;
-  return `이야기 "${title}"${josa(title, "이/가").slice(title.length)} 열려 있다. 먼저 장면으로 연출하고 resolve_storylet으로 고르거나, 플레이어가 두고 가기로 했으면 take_action에 ignore_story: true를 넣은 뒤 다시 (시간은 흐르지 않았다).`;
-}
 
 /** 플레이어의 직속 상관. 살아 있지 않으면 undefined */
 function commanderOf(state: GameState, ctx: ToolContext) {
@@ -191,7 +183,7 @@ const assignMission = defineTool({
     const player = state.characters[state.playerId];
     if (!player || player.dead) return { ok: false, error: "사망한 캐릭터는 임무를 받을 수 없습니다." };
     if (pausedWhileHeld(state, "assign")) return { ok: false, error: "갇혀 있어 임무를 받을 수 없다." };
-    { const open = storyOpenError(ctx); if (open) return { ok: false, error: open }; }
+    // 열린 이야기가 있어도 임무를 받고 보고한다 (12-376 사용자 결정, PT48 f: 보고할 상관이 그 이야기 인물인데도 막혔다). 이야기는 그대로 열려 있다
     const commander = commanderOf(state, ctx);
     if (!commander) return { ok: false, error: "임무를 내릴 상관이 없습니다." };
     if (!meetHere(ctx, commander.id)) {
@@ -292,7 +284,7 @@ const reportMission = defineTool({
     const state = ctx.store.getState();
     const mission = activeMissionOf(state.missions, state.playerId);
     if (!mission) return { ok: false, error: "수행 중인 임무가 없습니다." };
-    { const open = storyOpenError(ctx); if (open) return { ok: false, error: open }; }
+    // 열린 이야기가 있어도 임무를 받고 보고한다 (12-376 사용자 결정, PT48 f: 보고할 상관이 그 이야기 인물인데도 막혔다). 이야기는 그대로 열려 있다
     // 다시 해 볼 수 있는 판정이 남았으면 한 번 되묻는다 (12-240, A4: 빗나감 1/3에서 바로 보고해 일부 완수가 쌓이고 진급이 막혔다)
     if (!input.final && state.time < mission.deadline) {
       const retry = mission.requirements

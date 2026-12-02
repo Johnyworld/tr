@@ -228,7 +228,13 @@ export function describeDiplomacyForGm(state: GameState, content: Content): stri
     lines.push(`- ${josa(factionName(content, other), "과/와")} 지도부끼리 맺은 휴전 중 (약 ${t.days}일 남음). 그동안 무리끼리는 서로 치지 않는다. 그쪽 사람을 치면 휴전이 깨진다`);
   }
   if (sitsOnCouncil(state, content)) {
-    lines.push(`협상할 수 있는 협정 (negotiate, 다른 무리의 간부 이상이 장면에 있을 때): ${rules.pacts.map((p) => `${p.id} ${p.label}(${p.summary})`).join(", ")}. 스킬: ${rules.moves.join(", ")}`);
+    // 지금 꺼낼 일이 있는 협정만 (12-376, PT48 g: 모든 무리와 중립인 하얀매에 늘 휴전·포로 교환이 떠 있었는데 늘 거절됐다)
+    const mine = me.factionId;
+    const others = Object.keys(state.factions).filter((f) => f !== mine);
+    const fighting = others.some((f) => disposition(content, f, mine, state) <= HOSTILE || disposition(content, mine, f, state) <= HOSTILE);
+    const ourHeld = Object.values(state.characters).some((c) => !c.dead && c.factionId === mine && !!heldOf(c)?.by && heldOf(c)!.by !== mine);
+    const open = rules.pacts.filter((p) => (p.kind === "truce" ? fighting : p.kind === "exchange" ? ourHeld : true));
+    if (open.length) lines.push(`협상할 수 있는 협정 (negotiate, 다른 무리의 간부 이상이 장면에 있을 때): ${open.map((p) => `${p.id} ${p.label}(${p.summary})`).join(", ")}. 스킬: ${rules.moves.join(", ")}`);
   }
   return lines.length ? `외교:\n${lines.join("\n")}` : "";
 }

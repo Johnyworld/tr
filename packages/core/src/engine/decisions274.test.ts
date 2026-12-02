@@ -31,7 +31,7 @@ describe("장소 개편 (12-274)", () => {
     expect(currentPlace(w.state(), content)?.id).toBe("to_pine");
   });
 
-  it("장소는 이웃으로 한 칸씩만 옮긴다: 이웃은 5분, 이웃이 아니면 시간 없이 거절, 걸어가면 칸마다 5분", () => {
+  it("장소는 이웃을 거쳐 옮긴다: 아는 길이면 한 번에 칸마다 지나가며 5분씩 (12-376), 이어지지 않으면 시간 없이 거절", () => {
     const w = make();
     w.ctx().store.append({ type: "place_moved", from: w.state().playerPlace, to: "to_old_town" });
     const s = w.state();
@@ -39,16 +39,9 @@ describe("장소 개편 (12-274)", () => {
     expect(stepsBetween(s, content, "to_old_town", "barracks")).toBe(3); // 둘레길 → 뒷담 쪽문 → 막사
     const t = s.time;
     const far = w.executeTool("take_action", act({ place_to: "barracks" }));
-    expect(far.ok).toBe(false);
-    expect(far.ok ? "" : far.error).toContain("이웃 장소로 한 칸씩");
-    expect(far.ok ? "" : far.error).toContain("시간은 흐르지 않았다");
-    expect(w.state().time).toBe(t);
-    expect(currentPlace(w.state(), content)?.id).toBe("to_old_town");
-    const near = w.executeTool("take_action", act({ place_to: "wall_path" }));
-    expect(near.ok, near.ok ? "" : near.error).toBe(true);
-    expect(w.state().time - t).toBe(5);
-    expect(walkToPlace(w, "barracks")).toBe(true);
-    expect(currentPlace(w.state(), content)?.id).toBe("barracks");
+    expect(far.ok, far.ok ? "" : far.error).toBe(true);
+    expect(far.ok ? far.resultText : "").toContain("지나");
+    expect(w.state().playerPlace).toBe("barracks");
     expect(w.state().time - t).toBe(15); // 둘레길 5분 + 쪽문 5분 + 막사 5분
   });
 

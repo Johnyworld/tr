@@ -18,6 +18,7 @@ import type { GameState } from "../game/state.ts";
 import type { Rng } from "../rng.ts";
 import { josa } from "../text.ts";
 import { playerHeld } from "./held.ts";
+import { disposition } from "../sim/war.ts";
 import { atOwnBase, baseOfNow, ownedBy } from "./home.ts";
 import { dayOf, MINUTES_PER_DAY, minuteOfDay, type GameTime } from "./time.ts";
 
@@ -179,3 +180,19 @@ export function chiefVisitLine(state: GameState, content: Content, chiefId: stri
   return `상관은 거점 밖에 산다: 아침 ${hours[0]}~${hours[1]}시에 우리 거점에 있으면 하루 한 번 들러 일감을 준다 (assign_mission을 부르면 들인다${today ? ". 오늘은 이미 들렀다" : ""}). 그 밖의 때는 상관이 있는 곳으로 찾아간다.`;
 }
 
+
+/**
+ * 담 문에서 막히는가 (12-376 사용자 결정, PT48 a·PT47 c: 정문에서 거절당한 떠돌이가 문1로 담 안까지 들어가 튜토리얼이 멈췄다):
+ * 담 문을 지키는 무리(guards_gate)의 거점에서, 식구·손님·사이좋은 무리 사람이 아니면 담 밖(깊이 0)에서 담 안(깊이 1 이상)으로 그냥 들지 못한다.
+ * 막히면 그 무리 이름, 아니면 null. 판정을 걸고 몰래 넘는 것은 부르는 곳이 따로 본다
+ */
+export function gateClosedTo(state: GameState, content: Content, fromDepth: number | null, toDepth: number | null): string | null {
+  const zone = state.playerZone;
+  const owner = zone ? state.zones[zone]?.owner : null;
+  if (!zone || !owner || content.locations[zone]?.kind !== "base" || !content.factions[owner]?.guards_gate) return null;
+  if (fromDepth === null || toDepth === null || fromDepth > 0 || toDepth < 1) return null;
+  const mine = state.characters[state.playerId]?.factionId ?? null;
+  if (mine === owner || guestOf(state) === owner) return null;
+  if (mine && disposition(content, owner, mine, state) > 0) return null;
+  return content.factions[owner]?.name ?? owner;
+}

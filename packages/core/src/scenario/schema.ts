@@ -1000,6 +1000,8 @@ export const scenarioFileSchema = z
          * 성공이면 빠져나가고, 대가 있는 성공이면 빼앗길 물건(confiscate)을 버리고 빠져나가고, 실패하면 붙잡힌다. 정신을 잃었으면 굴리지 않고 붙잡힌다
          */
         flee_moves: z.array(id).min(1),
+        /** 제압 (12-376 사용자 결정): 이 장면에서 그 사람을 상대로 한 이 판정이 성공(10+)했으면 쓰러뜨리지 않아도 묶을 수 있다 (맞붙기·위협). 없으면 쓰러뜨려야만 */
+        subdue_moves: z.array(id).optional(),
         /** 갇혔을 때 빼앗기는 물건 종류 (돌려받으면 돌아온다) */
         confiscate: z.array(z.string()).default(["weapon", "ammo"]),
         /** 종류와 상관없이 빼앗는 물건 (빗장을 딸 수 있는 철사 등, 플레이 테스트 13) */
@@ -2114,6 +2116,7 @@ export const scenarioFileSchema = z
       else if (!m.stats.includes(s.body.steady.stat)) problem(`body.steady: ${m.id}에는 ${s.body.steady.stat} 능력을 쓸 수 없다`);
     }
     for (const m of s.captivity?.flee_moves ?? []) if (!moves.has(m)) problem(`captivity.flee_moves: 알 수 없는 행동 ${m}`);
+    for (const m of s.captivity?.subdue_moves ?? []) if (!moves.has(m)) problem(`captivity.subdue_moves: 알 수 없는 행동 ${m}`);
     // 잠입·뇌물·협박의 판정 행동 (12-153, 12-154)
     if (s.infiltration) {
       for (const m of [s.infiltration.move, s.infiltration.listen, ...s.infiltration.goals.map((g) => g.move)]) if (!moves.has(m)) problem(`infiltration: 알 수 없는 행동 ${m}`);

@@ -1,4 +1,3 @@
-import { storyOpenError } from "./missionTools.ts";
 import { z } from "zod";
 import type { Content } from "../content/schemas.ts";
 import { itemSources } from "../content/sources.ts";
@@ -202,11 +201,7 @@ const requestTool = defineTool({
     const me = state.characters[state.playerId];
     if (!me || me.dead) return { ok: false, error: "사망한 캐릭터는 의뢰를 받을 수 없다." };
     const today = dayOf(state.time);
-    // 이야기가 열려 있으면 의뢰를 받거나 해낸 것을 알리는 일도 이야기부터 (임무와 같은 규칙, PT27 약탈자: 이야기 중에 의뢰 보고가 됐다)
-    if (input.action === "accept" || input.action === "report") {
-      const open = storyOpenError(ctx);
-      if (open) return { ok: false, error: open };
-    }
+    // 열린 이야기가 있어도 의뢰를 받고 보고한다 (임무와 같은 규칙, 12-376 사용자 결정)
 
     if (input.action === "ask") {
       if (!input.npc_id) return { ok: false, error: "ask에는 npc_id가 필요하다." };

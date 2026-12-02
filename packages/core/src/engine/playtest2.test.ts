@@ -70,12 +70,16 @@ describe("플레이 테스트 2회차 회귀", () => {
     expect(s.scene.present).not.toContain("npc_leader");
   });
 
-  it("P11: 자는 동안에는 급한 이야기만 잠을 깨운다", () => {
+  it("P11: 자는 동안에는 위협·꼭 열려야 하는 이야기만 잠을 깨운다 (12-376: 급하기만 한 이야기는 깨어난 뒤로)", () => {
     const calm = setup(content([{ ...chat, when: { segments: ["night"] } }]));
     executeTool("take_action", act({ activity: { kind: "wait", until: "evening" } }), calm.ctx);
     executeTool("take_action", act({ activity: { kind: "sleep", until: "morning" } }), calm.ctx);
     expect(calm.store.getState().time % MINUTES_PER_DAY).toBe(6 * 60); // 아침까지 잤다
-    const urgent = setup(content([{ ...chat, urgent: true, when: { segments: ["night"] } }]));
+    const quiet = setup(content([{ ...chat, urgent: true, when: { segments: ["night"] } }]));
+    executeTool("take_action", act({ activity: { kind: "wait", until: "evening" } }), quiet.ctx);
+    executeTool("take_action", act({ activity: { kind: "sleep", until: "morning" } }), quiet.ctx);
+    expect(quiet.store.getState().time % MINUTES_PER_DAY).toBe(6 * 60);
+    const urgent = setup(content([{ ...chat, urgent: true, fright: 1, when: { segments: ["night"] } }]));
     executeTool("take_action", act({ activity: { kind: "wait", until: "evening" } }), urgent.ctx);
     executeTool("take_action", act({ activity: { kind: "sleep", until: "morning" } }), urgent.ctx);
     expect(urgent.store.getState().activeStorylet?.id).toBe("chat");
@@ -84,7 +88,7 @@ describe("플레이 테스트 2회차 회귀", () => {
 
   it("급한 이야기에 깨면 그 이야기가 열린다. 한 번뿐인 다른 이야기가 대신 열리지 않는다 (회귀 테스트 12-187)", () => {
     const fixed = { ...chat, id: "fixed_night", when: { segments: ["night"] } };
-    const alarm = { ...chat, id: "alarm", urgent: true, repeatable: true, when: { segments: ["night"] } };
+    const alarm = { ...chat, id: "alarm", urgent: true, fright: 1, repeatable: true, when: { segments: ["night"] } };
     const env = setup(content([fixed, alarm]));
     executeTool("take_action", act({ activity: { kind: "wait", until: "evening" } }), env.ctx);
     executeTool("take_action", act({ activity: { kind: "sleep", until: "morning" } }), env.ctx);
@@ -92,7 +96,7 @@ describe("플레이 테스트 2회차 회귀", () => {
   });
 
   it("지치거나 아픈 채로 잠들면 급한 이야기에 늦게 깼다고 알린다. 이야기는 그대로 열린다 (12-188)", () => {
-    const alarm = { ...chat, id: "alarm", urgent: true, when: { segments: ["night"] } };
+    const alarm = { ...chat, id: "alarm", urgent: true, fright: 1, when: { segments: ["night"] } };
     const c = content([alarm]);
     c.scenario.camp = { tag: "camp", chance: [0, 0, 0, 0], fire: 1.5, own_land: 0.5, deep_sleep: { harm: "serious" } };
     const env = setup(c);

@@ -662,8 +662,8 @@ export function storyletAllowed(state: GameState, content: Content, s: StoryletC
   if (wokeThisNight && !nightOnly && !s.urgent && !s.bedside && !s.when.activities?.includes("sleep")) return false;
   // 누워 있는 동안의 이야기는 위급할 때도 연다 (D4). 다만 이야기 사이 간격은 지킨다
   if (s.bedside && !options.urgentOnly && inCrisis(state, content)) return bedsideGapPassed(state, content, at);
-  // 깨우지 않는 이야기는 자는 동안 열지 않는다 (12-251)
-  if (options.urgentOnly && !s.wakes) return false;
+  // 깨우지 않는 이야기는 자는 동안 열지 않는다 (12-251). 깨우는 것은 위협·꼭 열려야 하는 이야기만, 나머지는 깨어난 뒤로 (12-376 사용자 결정, PT48 f: 막사에서 하룻밤에 이야기 셋이 잠을 끊었다)
+  if (options.urgentOnly && !(s.wakes && (isThreat(content, s) || isMust(state, s, at)))) return false;
   // 임무 자리의 이야기(when.mission)는 임무의 결과 조건을 채우는 길이라 간격 바닥에 막히지 않는다 (12-294, PT26 하얀매: 30분 전 길 위의 일이 연 최소 간격에 막혀 부상자 수습이 일부 완수)
   if (s.when.mission && !options.urgentOnly) return true;
   const tier = STORY_TIERS[storyTier(content, s, state, at)];

@@ -334,6 +334,21 @@ function placeConfessions(ctx: ToolContext, t: Character, full: boolean): string
  * 쓰러뜨린 사람을 묶어 포로로 끌고 간다 (12-55, 12-184부터 handle_prisoner bind). 장면에 있고 크게 다친(중상 이상) 사람만.
  * 함께 다니며 우리 무리의 거점에 닿으면 우리 무리의 포로가 된다. 무소속이면 끌고만 다닌다
  */
+/**
+ * 제압했는가 (12-376 사용자 결정): 그 사람을 상대(target·opponent)로 한 주인공의 마지막 판정이 제압 판정(captivity.subdue_moves)의 성공(10+)이고,
+ * 몇 턴 안의 일이다. 이야기 선택지의 판정도 기록에 남으므로 같은 길이다. 대가 있는 성공은 아니다
+ */
+const SUBDUE_TURNS = 6;
+function subdued(state: GameState, content: Content, id: string): boolean {
+  const moves = rules(content)?.subdue_moves ?? [];
+  if (!moves.length) return false;
+  const last = Object.values(state.checks)
+    .filter((c) => c.actorId === state.playerId && (c.target === id || c.opponent === id))
+    .sort((a, b) => a.turn - b.turn || Number(a.checkId.replace(/\D/g, "")) - Number(b.checkId.replace(/\D/g, "")))
+    .at(-1);
+  return !!last && last.outcome === "success" && !!last.move && moves.includes(last.move) && last.turn >= state.turn - SUBDUE_TURNS;
+}
+
 function bindPrisoner(input: { target: string }, ctx: ToolContext): ToolOutcome {
   const { store, content } = ctx;
   const state = store.getState();
@@ -345,7 +360,10 @@ function bindPrisoner(input: { target: string }, ctx: ToolContext): ToolOutcome 
   if (heldOf(t) || state.companions.includes(t.id)) return { ok: false, error: "그 사람은 이미 붙잡혀 있거나 함께 다니는 사람이다." };
   const track = harmTrack(content.scenario);
   const at = track.levels.findIndex((l) => l.id === t.conditions[track.id]);
-  if (at < 2) return { ok: false, error: "아직 저항할 힘이 있다. 먼저 쓰러뜨리거나(크게 다치게) 이야기로 붙잡는다." };
+  if (at < 2 && !subdued(state, content, t.id)) {
+    const moves = (rules(content)?.subdue_moves ?? []).map((m) => content.scenario.moves.find((x) => x.id === m)?.label ?? m).join("·");
+    return { ok: false, error: `아직 저항할 힘이 있다. 먼저 쓰러뜨리거나(크게 다치게)${moves ? `, 이 장면에서 그 사람을 상대로 ${moves} 판정을 성공(10+)시켜 제압한` : ""} 뒤 묶는다.` };
+  }
   store.append({ type: "companion_joined", characterId: t.id, kind: "prisoner" });
   const name = playerCalls(state, content, t.id);
   // 이미 우리 무리의 거점이면 그 자리에서 가둔다
@@ -362,7 +380,7 @@ const ACTIONS = ["bind", "interrogate", "recruit", "release", "ransom", "labor",
 const handlePrisoner = defineTool({
   name: "handle_prisoner",
   description:
-    "포로를 붙잡고 다룬다 (12-55). bind: 쓰러뜨린 사람(장면에 있고 중상 이상)을 묶어 끌고 간다. 우리 무리의 거점에 닿으면 우리 무리의 포로가 되고, 무소속이면 끌고만 다닌다. 죽이는 길이 아니다. " +
+    "포로를 붙잡고 다룬다 (12-55). bind: 쓰러뜨린 사람(장면에 있고 중상 이상)이나 방금 제압한 사람(그 사람을 상대로 맞붙기·위협 같은 제압 판정이 성공)을 묶어 끌고 간다. 우리 무리의 거점에 닿으면 우리 무리의 포로가 되고, 무소속이면 끌고만 다닌다. 죽이는 길이 아니다. " +
     "나머지는 우리 무리가 여기 가둔 포로(GM 상태의 '우리 무리가 여기 가둔 포로')나 끌고 다니는 포로에게: " +
     "interrogate 심문 (approach: 위협이나 교섭 스킬, 그 사람이 아는 것에서 시스템이 고른다), recruit 회유 (우리 무리로), release 풀어 준다, " +
     "ransom 몸값·맞교환 (그 무리에 우리 사람이 갇혀 있으면 맞바꾼다), labor 노역에 부린다/그만 부린다. " +
@@ -560,6 +578,15 @@ export function deliverPrisoners(ctx: ToolContext): string[] {
     if (state.bonds[id]?.kind !== "prisoner") continue;
     captureNpc(ctx, id, me.factionId, zone);
     lines.push(`끌고 온 ${josa(playerCalls(state, content, id), "을/를")} 거점에 가뒀다. 이제 우리 무리의 포로다 (handle_prisoner).`);
+    // 포로 이송 임무 (12-376): 포로가 우리 거점에 닿아야 채워진다
+    const m = activeMissionOf(store.getState().missions, state.playerId);
+    m?.requirements.forEach((r, i) => {
+      // 임무 장소(포로를 꺼내는 곳)와 달리 넘기는 곳은 우리 거점이다
+      if ("goal" in r && r.escort && (m.progress[i] ?? 0) < 1) {
+        store.append({ type: "mission_requirement_met", missionId: m.id, index: i });
+        lines.push(`임무 조건을 채웠다: ${r.goal}.`);
+      }
+    });
   }
   return lines;
 }

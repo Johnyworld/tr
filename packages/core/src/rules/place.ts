@@ -95,6 +95,33 @@ export function stepsBetween(state: GameState, content: Content, from: string | 
   return Infinity;
 }
 
+/**
+ * 아는 장소만 지나 from에서 to로 가는 가장 짧은 길의 가운데 칸들 (12-376 사용자 결정: 아는 길이면 place_to 한 번에, 칸마다 지나간다).
+ * 이웃이면 빈 배열, 아는 장소로 이어지지 않으면 null. 갇히는 곳(jail)은 지나지 않는다
+ */
+export function knownPath(state: GameState, content: Content, from: string, to: string, zone: string | null | undefined = state.playerZone): string[] | null {
+  const places = new Map(placesIn(state, content, zone).map((p) => [p.id, p]));
+  const prev = new Map<string, string | null>([[from, null]]);
+  const queue = [from];
+  while (queue.length) {
+    const at = queue.shift()!;
+    for (const n of places.get(at)?.near ?? []) {
+      if (prev.has(n)) continue;
+      const p = places.get(n);
+      if (!p) continue;
+      if (n !== to && (p.jail || !knowsPlace(state, content, zone ?? null, n))) continue;
+      prev.set(n, at);
+      if (n === to) {
+        const path: string[] = [];
+        for (let c = prev.get(to)!; c && c !== from; c = prev.get(c)!) path.unshift(c);
+        return path;
+      }
+      queue.push(n);
+    }
+  }
+  return null;
+}
+
 /** 지금 장소에서 가장 가까운 길 (빠져나올 때) */
 export function nearestRoad(state: GameState, content: Content): string | null {
   const roads = roadsIn(state, content, state.playerZone);
@@ -714,9 +741,13 @@ export function doorNumber(state: GameState, content: Content, placeId: string):
   return (currentPlace(state, content)?.near.indexOf(placeId) ?? -1) + 1;
 }
 
-/** 문 하나의 표기: 문 번호와, 눈으로 보이는 것(건물로 드는 문인지 바깥으로 이어지는지)만 */
+/**
+ * 문 하나의 표기: 문 번호와, 눈으로 보이는 것(건물로 드는 문인지 바깥으로 이어지는지, 구역 밖으로 뻗은 길인지)만.
+ * 길(road)은 멀리서도 보인다: 길이라는 것만 알리고 어느 구역으로 가는지·이름은 가 봐야 안다 (12-376 사용자 결정, PT48: 문 더듬기 막힘 다섯 판)
+ */
 export function doorLabel(state: GameState, content: Content, p: Place): string {
-  return `문${doorNumber(state, content, p.id)} (알 수 없는 곳, ${p.indoor ? "건물 안으로" : "바깥으로"})`;
+  const what = p.road ? "바깥으로, 구역 밖으로 뻗은 길이 보인다" : p.indoor ? "건물 안으로" : "바깥으로";
+  return `문${doorNumber(state, content, p.id)} (알 수 없는 곳, ${what})`;
 }
 
 /**

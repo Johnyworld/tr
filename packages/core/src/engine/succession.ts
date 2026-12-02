@@ -17,12 +17,13 @@ import { applySettingBacking } from "./background.ts";
 import { createCharacterFromRole, type GameState, type RunRecord } from "../game/state.ts";
 import type { Content, RoleContent } from "../content/schemas.ts";
 import { buildCustomRole, joinRole } from "../game/customStart.ts";
-import { formatTime, MINUTES_PER_DAY, START_TIME } from "../rules/time.ts";
+import { formatTime, MINUTES_PER_DAY, segmentOf, START_TIME } from "../rules/time.ts";
+import { climateOf, feelsLike } from "./climate.ts";
 import { josa, sentence } from "../text.ts";
 import { defineTool, type ToolContext } from "./toolkit.ts";
 import { describeClash, WAR_TOPIC } from "./warTools.ts";
 import { hearNews } from "../rules/news.ts";
-import { zoneOf, arrivalPlace, currentPlace, movePlayer, peopleAt, whereIs } from "../rules/place.ts";
+import { zoneOf, arrivalPlace, currentPlace, movePlayer, peopleAt, placesIn, whereIs } from "../rules/place.ts";
 
 /**
  * 사망과 계승 (기획서 3.1, 3.2).
@@ -154,7 +155,8 @@ export function heirSeat(content: Content, faction: string, rank: string, who: {
     opening: `${content.locations[location]?.name ?? location}. 떠돌이로 오늘을 시작한다.`,
     background: [],
   });
-  return { role: { ...role, start_inventory: [] }, custom: true };
+  // 떠돌이 자리도 그 차림(free_kit)의 짐을 받는다 (12-376 사용자 결정, PT48 i: 소지품 0개로 한파에 시작해 12시간 만에 죽었다)
+  return { role, custom: true };
 }
 
 /** 새 캐릭터 후보 id에서 세력·계급 */
@@ -350,13 +352,18 @@ export function switchCharacter(
   // 유품 (12-158): 가까운 사람이 뒤를 이으면 사물함·거처의 짐을 물려받는다
   const inherited = inheritStashes(ctx, recentDeaths.map((r) => r.characterId));
   autoEquip(ctx, store.getState().playerId);
+  // 밤이거나 바깥이 위험하게 추우면 지붕 아래에서 시작한다 (12-376 사용자 결정, PT48 i: -14° 바깥에서 시작해 죽었다)
+  const sheltered = shelterHeir(ctx);
   const zoneNow = store.getState().playerZone;
-  const place = zoneNow ? (content.locations[zoneNow]?.name ?? zoneNow) : null;
+  const placeNow = currentPlace(store.getState(), content);
+  const place = zoneNow ? `${content.locations[zoneNow]?.name ?? zoneNow}${placeNow ? `, ${placeNow.name}` : ""}` : null;
   const seatRole = content.roles[store.getState().roleId];
+  // 시작 글은 지금 시각에 맞는 일반 문구로: 역할의 첫 장면 글(opening_scene)은 그 역할의 첫날 새벽 글이다 (PT48 i: "새벽, 담요를 뒤집어쓰고"인데 밤 21시)
+  const when = formatTime(store.getState().time);
   const opening = newAs
     // 무소속이면 무리 문구가 아니다 (플레이 테스트 12: 떠돌이로 이어 갔는데 "이 무리에 들어와 맞는 첫날")
-    ? (seatRole?.opening_scene ?? (heir.factionId ? `${place ? `${place}. ` : ""}${josa(heir.name, "이/가")} 이 무리에 들어와 맞는 첫날이다.` : `${place ? `${place}. ` : ""}떠돌이로 오늘을 시작한다.`))
-    : `${place ? `${place}. ` : ""}${heir.name}의 하루가 시작된다. ${josa(previous.name, "이/가")} 죽은 뒤다.`;
+    ? `${when}. ${place ? `${place}. ` : ""}${heir.factionId ? `${josa(heir.name, "이/가")} 이 무리에 들어와 맞는 첫날이다.` : "떠돌이로 오늘을 시작한다."}${sheltered ? " 바깥이 위험해 지붕 아래에 몸을 들였다." : ""}`
+    : `${when}. ${place ? `${place}. ` : ""}${heir.name}의 하루가 시작된다. ${josa(previous.name, "이/가")} 죽은 뒤다.${sheltered ? " 바깥이 위험해 지붕 아래에 몸을 들였다." : ""}`;
   return {
     ok: true,
     text: [
@@ -422,4 +429,22 @@ export function formatChronicle(state: GameState, content: Content): string[] {
     );
   });
   return lines;
+}
+
+/** 새 주인공이 밤이나 위험한 추위에 바깥이면 그 구역의 지붕 있는 장소로 옮긴다. 옮겼으면 true (12-376) */
+function shelterHeir(ctx: ToolContext): boolean {
+  const { store, content } = ctx;
+  const state = store.getState();
+  const zone = state.playerZone;
+  const here = currentPlace(state, content);
+  if (!zone || here?.indoor) return false;
+  const night = segmentOf(state.time) === "night";
+  const comfort = climateOf(content)?.comfort;
+  const feels = feelsLike(content, state, "rest");
+  const cold = comfort !== undefined && !!feels && feels.value < comfort - 10;
+  if (!night && !cold) return false;
+  const roof = placesIn(state, content, zone).find((p) => p.indoor && !p.jail);
+  if (!roof) return false;
+  movePlayer(ctx, { zone, place: roof.id }, "inherit");
+  return true;
 }

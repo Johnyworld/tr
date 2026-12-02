@@ -10,6 +10,8 @@
   armory: { items: { old_rifle: 1, rifle_rounds: 2 }, ammo_cost: 4, spare: baseball_bat }
   # 나갈 채비 (12-365): 바깥 일을 받으면 지니지 않은 것만 내준다
   outfit: { flashlight: 1, water_bottle: 1, dry_ration: 1 }
+  # 담 문을 지킨다 (12-376): 식구·손님·사이좋은 무리 사람만 담 안에 그냥 든다
+  guards_gate: true
   population: 70
   combatants: 25
   resources: { food: 900, water: 500, ammo: 300, medicine: 40, fuel: 150 }
@@ -49,6 +51,8 @@
   # 무기고: 마을 사냥총 몇 자루뿐이다
   armory: { items: { shotgun: 1, shells: 2 }, ammo_cost: 3, spare: baseball_bat }
   outfit: { flashlight: 1, water_bottle: 1, dry_ration: 1 }
+  # 담 문을 지킨다 (12-376): 식구·손님·사이좋은 무리 사람만 담 안에 그냥 든다
+  guards_gate: true
   population: 40
   combatants: 14
   resources: { food: 450, water: 350, ammo: 120, medicine: 15, fuel: 60 }
@@ -101,6 +105,8 @@
   # 무기고: 작전에 개조 산탄총과 산탄. 쓴 산탄은 할당량에서 깐다
   armory: { items: { sawn_shotgun: 1, shells: 2 }, ammo_cost: 4, spare: baseball_bat }
   outfit: { flashlight: 1, water_bottle: 1, dry_ration: 1 }
+  # 담 문을 지킨다 (12-376): 식구·손님·사이좋은 무리 사람만 담 안에 그냥 든다
+  guards_gate: true
   population: 200
   combatants: 80
   resources: { food: 3000, water: 1600, ammo: 1200, medicine: 80, fuel: 500 }
@@ -237,6 +243,8 @@
   # 무기고: 탄약이 넘친다
   armory: { items: { old_rifle: 1, rifle_rounds: 4 }, ammo_cost: 2, spare: baseball_bat }
   outfit: { water_bottle: 1, dry_ration: 1 }
+  # 담 문을 지킨다 (12-376): 식구·손님·사이좋은 무리 사람만 담 안에 그냥 든다
+  guards_gate: true
   population: 140
   combatants: 50
   resources: { food: 3200, water: 2400, ammo: 2600, medicine: 220, fuel: 900 }

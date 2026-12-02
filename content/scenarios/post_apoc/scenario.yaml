@@ -1148,6 +1148,8 @@ captivity:
   # 빠져나가기 (12-220): 운동(달려서)·은밀(숨어서) 중 주인공에게 나은 것. 대가 있는 성공은 무기·탄을 버리고 빠져나간다.
   # 의식불명은 helpless 규칙(적의 손에 떨어짐)이 먼저 맡는다
   flee_moves: [athletics, stealth]
+  # 제압 (12-376): 이 장면에서 그 사람을 상대로 맞붙기·위협이 성공(10+)하면 쓰러뜨리지 않아도 묶는다 (PT48 c: 엽총으로 쏴야만 묶였다)
+  subdue_moves: [fight, intimidate]
   # 공구·정찰 도구도 빼앗는다 (플레이 테스트 13: 쌍안경으로 감옥 경계 +1, 철사로 빗장을 땄다). 먹을 것·물·완장은 남긴다
   confiscate: [weapon, ammo]
   confiscate_items: [binoculars, toolkit, carpentry_kit, flashlight, radio, wire_roll]

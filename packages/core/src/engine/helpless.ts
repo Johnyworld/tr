@@ -1,4 +1,4 @@
-import { arrivalPlace, movePlayer } from "../rules/place.ts";
+import { arrivalPlace, currentPlace, movePlayer, placesIn } from "../rules/place.ts";
 import { heldOf, pausedWhileHeld } from "../rules/held.ts";
 import { playerCalls } from "../game/acquaintance.ts";
 import { infestationOf } from "../game/infestation.ts";
@@ -160,8 +160,17 @@ function remember(ctx: ToolContext, text: string): ToolDisplayEvent {
   return { type: "belief", fact, sourceLabel: BELIEF_SOURCE_LABELS.seen, note: `의식이 없는 동안 일어난 일 (코드가 정했다): ${fact} 주인공은 정신이 든 뒤에 이만큼만 안다. 그 전까지는 흐릿한 감각으로만 서술한다.` };
 }
 
-/** 깨어나게 돌본다: 스스로 못 하게 만든 트랙을 한 단계 낫게 한다 */
+/** 깨어나게 돌본다: 스스로 못 하게 만든 트랙을 한 단계 낫게 한다. 바깥이었으면 그 구역의 지붕 아래로 옮겨 눕힌다 (12-376 사용자 결정, PT48 h·i: 돌본 뒤에도 한파 바깥에 남아 다시 얼었다) */
 function tend(ctx: ToolContext, cause: string): ToolDisplayEvent[] {
+  {
+    const s0 = ctx.store.getState();
+    const here = currentPlace(s0, ctx.content);
+    const zone = s0.playerZone;
+    if (zone && here && !here.indoor) {
+      const roof = placesIn(s0, ctx.content, zone).find((p) => p.indoor && !p.jail);
+      if (roof) movePlayer(ctx, { zone, place: roof.id }, "carried", { with: s0.scene.present.filter((id) => !s0.characters[id]?.dead && s0.characters[id]?.factionId) });
+    }
+  }
   const state = ctx.store.getState();
   const me = state.characters[state.playerId]!;
   const s = ctx.content.scenario;

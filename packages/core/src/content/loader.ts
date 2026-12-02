@@ -1226,7 +1226,8 @@ export function checkStorylets(content: Content): string[] {
   }
   // 결과 조건(goal)이 있는 임무는 그것을 채우는 이야기가 있어야 한다 (플레이 테스트 11)
   for (const m of Object.values(content.missions)) {
-    if (!m.requirements.some((r) => "goal" in r)) continue;
+    // 포로 이송(escort)은 엔진이 채운다 (12-376)
+    if (!m.requirements.some((r) => "goal" in r && !r.escort)) continue;
     const filled = Object.values(content.storylets).some(
       (st) => st.when.mission?.includes(m.id) && st.choices.some((c) => [...(c.effects ?? []), ...Object.values(c.outcomes ?? {}).flat()].some((e) => "mission_goal" in e)),
     );

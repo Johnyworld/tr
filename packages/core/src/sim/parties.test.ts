@@ -1010,7 +1010,8 @@ describe("알리기 구조 (12-327)", () => {
     seenScout(w, "rail_embankment", "c_east_offensive");
     w.ctx().store.append({ type: "zone_moved", from: w.state().playerZone, to: "a_east_post", place: "trench" });
     const mate = Object.values(content.npcs).find((n) => n.faction === "faction_a" && n.rank === "grunt")!.id;
-    w.executeTool("npc_presence", { npc_id: mate, action: "enter" });
+    // 다른 구역의 사람은 npc_presence로 부르지 못한다 (12-375): 초소에 와 있는 것으로
+    w.ctx().store.append({ type: "npc_entered", npcId: mate });
     const r = w.executeTool("alert_party", { party_id: "ps" });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     expect(r.ok && r.resultText).toContain("그 공세가 끝날 때까지");

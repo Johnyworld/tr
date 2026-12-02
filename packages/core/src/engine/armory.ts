@@ -107,7 +107,8 @@ export function issueOutfit(ctx: ToolContext): string | null {
       if (qty > 0) store.append({ type: "faction_resource_changed", factionId: me.factionId, resource: item.resource, delta: -qty });
     }
     if (qty <= 0) continue;
-    store.append({ type: "item_granted", to: me.id, itemId: id, quantity: qty });
+    // 채비는 무리 몫이라 그 무리의 임무에 구해 온 것으로 건네지 못한다 (12-375, PT47·48)
+    store.append({ type: "item_granted", to: me.id, itemId: id, quantity: qty, from: me.factionId });
     given.push(`${nameOf(content, id)} ×${qty}`);
   }
   if (!given.length && !short.length) return null;

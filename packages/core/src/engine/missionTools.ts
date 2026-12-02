@@ -87,7 +87,7 @@ import { defineTool, signed, type ToolContext, type ToolDisplayEvent } from "./t
 import { recordDeed, learn } from "./reputationTools.ts";
 import { grantRewards } from "./rewards.ts";
 import { itemResource } from "./market.ts";
-import { cargoOf, entrustedHeld } from "../rules/entrusted.ts";
+import { cargoOf, entrustedHeld, fromFactionHeld } from "../rules/entrusted.ts";
 import {ownedBy, baseOfNow } from "../rules/home.ts";
 import { storyTitle } from "./storyletTools.ts";
 import { learned } from "../rules/skill.ts";
@@ -139,10 +139,10 @@ export function missionPlace(state: GameState, content: Content, where: string |
     const base = factionId ? baseOf(state, content, factionId) : undefined;
     return base ? { zone: null, notZone: base, enemyOf: null, label: `${zoneName(base)} 밖` } : null;
   }
-  // 거점과 맞닿은 곳 (12-237: 쪽문 밖 발자국을 쫓는데 쪽문 앞에서 한 일은 세지 않았다)
+  // 거점과 맞닿은 곳 (12-237: 쪽문 밖 발자국을 쫓는데 쪽문 앞에서 한 일은 세지 않았다). 거점 안도 세니 그렇게 적는다 (PT48 c: "맞닿은 곳"인데 정문 안 판정이 세어져 틀린 줄 알았다)
   if (where === "near") {
     const base = factionId ? baseOf(state, content, factionId) : undefined;
-    return base ? { zone: null, notZone: null, enemyOf: null, zones: [base, ...neighbors(content, base)], label: `${josa(zoneName(base), "과/와")} 맞닿은 곳` } : null;
+    return base ? { zone: null, notZone: null, enemyOf: null, zones: [base, ...neighbors(content, base)], label: `${zoneName(base)} 안과 맞닿은 곳` } : null;
   }
   if (where === "enemy") return factionId ? { zone: null, notZone: null, enemyOf: factionId, label: "적대하는 무리의 땅" } : null;
   return { zone: where, notZone: null, enemyOf: null, label: zoneName(where) };
@@ -315,7 +315,10 @@ const reportMission = defineTool({
     mission.requirements.forEach((r, i) => {
       if (!("bring" in r) || isRequirementMet(r, mission.progress[i] ?? 0)) return;
       const inv = ctx.store.getState().characters[state.playerId]!.inventory;
+      // 상관 무리 몫(채비로 받은 것, 그 거점에서 뒤져 챙긴 것)은 구해 온 것이 아니다 (12-375, PT47·48)
+      const events = ctx.store.events();
       const matching = Object.entries(inv)
+        .map(([id, q]) => [id, q - fromFactionHeld(events, state.playerId, id, giver.factionId)] as [string, number])
         .filter(([id, q]) => q > 0 && itemResource(ctx.content, id) === r.bring)
         // 고른 것이 먼저, 그다음 값나가는 것 (찾아온 약이 시작 짐의 붕대보다 먼저. PT27 졸병, backlog 분대장 "포상 붕대를 건넴")
         .sort(([a], [b]) => Number(input.items.includes(b)) - Number(input.items.includes(a)) || (ctx.content.items[b]?.value ?? 0) - (ctx.content.items[a]?.value ?? 0));

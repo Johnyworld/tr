@@ -1,5 +1,5 @@
 import type { Content } from "../content/schemas.ts";
-import { aliasOf, hasMet, isAcquaintanceMemory, knowsName } from "../game/acquaintance.ts";
+import { aliasOf, firstMetAt, hasMet, JUST_MET_MINUTES, knowsName } from "../game/acquaintance.ts";
 import { isCreature } from "../game/kinds.ts";
 import type { GameState } from "../game/state.ts";
 import { formatAgo, formatTime, START_TIME } from "../rules/time.ts";
@@ -21,8 +21,9 @@ export const HISTORY_SNIPPET = 240;
 
 const snippet = (s: TurnSummary) => {
   const text = s.text.replace(/\s+/g, " ").trim();
-  return `[${formatTime(s.time)}] ${text.length > HISTORY_SNIPPET ? `${text.slice(0, HISTORY_SNIPPET)}…` : text}`;
+  return `[${formatTime(s.time)}${s.kind === "scene" ? " · 장면" : ""}] ${text.length > HISTORY_SNIPPET ? `${text.slice(0, HISTORY_SNIPPET)}…` : text}`;
 };
+const keyOf = (s: TurnSummary) => `${s.kind}|${s.turn}|${s.time}|${s.text}`;
 
 /** 이 요약에 그 사람이 나오는가: 꼬리표가 있으면 꼬리표로, 없는 옛 요약은 주인공이 아는 이름으로 */
 function mentions(s: TurnSummary, id: string, name: string | null): boolean {
@@ -36,29 +37,30 @@ function atZone(s: TurnSummary, zone: string, zoneName: string | null): boolean 
   return !!zoneName && zoneName.length >= 2 && s.text.includes(zoneName);
 }
 
-/** 주인공이 그 사람을 처음 마주친 때 (만남 기억의 시각). 원래 알던 사이면 null */
+/** 놀이 중에 처음 마주친 때. 원래 알던 사이(놀이 시작 전부터)면 null */
 function firstMet(state: GameState, content: Content, id: string): number | null {
-  const c = state.characters[id];
-  if (!c) return null;
-  const alias = aliasOf(state, content, id);
-  const met = (state.beliefs[state.playerId] ?? []).filter((b) => isAcquaintanceMemory(b.fact) && (b.fact.includes(c.name) || b.fact.includes(alias)));
-  const at = met.length ? Math.min(...met.map((b) => b.learnedAt)) : null;
+  const at = firstMetAt(state, content, id);
   return at !== null && at >= START_TIME ? at : null;
 }
 
-function personLines(state: GameState, content: Content, id: string, summaries: readonly TurnSummary[]): string[] {
+type PersonBlock = { head: string; picks: TurnSummary[] };
+
+function personBlock(state: GameState, content: Content, id: string, summaries: readonly TurnSummary[]): PersonBlock | null {
   const c = state.characters[id];
-  if (!c || id === state.playerId || isCreature(content, c) || !hasMet(state, state.playerId, id)) return [];
+  if (!c || id === state.playerId || isCreature(content, c) || !hasMet(state, state.playerId, id)) return null;
   const named = knowsName(state, state.playerId, id);
   const call = named ? c.name : aliasOf(state, content, id);
-  const about = summaries.filter((s) => mentions(s, id, named ? c.name : null));
   const met = firstMet(state, content, id);
+  // 처음 마주치기 전의 요약은 그 사람의 일이 아니다 (PT48 a: 처음 마주친 때보다 앞선 기록이 붙었다)
+  const about = summaries.filter((s) => mentions(s, id, named ? c.name : null) && (met === null || s.time >= met));
+  // 방금 처음 마주쳤고 함께 겪은 일도 없으면 붙이지 않는다 (PT48: 이야기가 막 만든 엑스트라에게 "전에 마주친 적이 있다")
+  if (about.length === 0 && (met === null ? !named : met >= state.time - JUST_MET_MINUTES)) return null;
   const last = about.at(-1);
   const head = [
-    met !== null ? `${formatTime(met)}에 처음 마주쳤다` : named ? "원래 알던 사이다" : "전에 마주친 적이 있다",
-    ...(last ? [`마지막으로 함께 있던 기록: ${formatTime(last.time)} (${formatAgo(state.time, last.time)})`] : []),
+    met !== null ? `${formatTime(met)}에 처음 마주쳤다` : "원래 알던 사이다",
+    ...(last ? [`일지에 마지막으로 함께 나온 때: ${formatTime(last.time)} (${formatAgo(state.time, last.time)})`] : []),
   ].join(" · ");
-  return [`- ${call}: ${head}`, ...pickForPerson(about).map((s) => `  · ${snippet(s)}`)];
+  return { head: `- ${call}: ${head}`, picks: pickForPerson(about) };
 }
 
 /**
@@ -72,25 +74,43 @@ function pickForPerson(about: readonly TurnSummary[]): TurnSummary[] {
   return [scene, ...after.slice(-(HISTORY_PER_PERSON - 1))];
 }
 
-/** 지금 구역에서 전에 있었던 일: 이번에 머무는 동안의 요약(가장 최근부터 이어지는 이 구역의 것)은 빼고 그 앞의 것 */
+/** 이번에 머무는 동안이라도 이만큼 지난 요약은 "전에 있었던 일"로 본다 (분). 거점에 며칠 머물면 1일차 요약만 남았다 (PT48 h) */
+const ZONE_STAY_OLD = 6 * 60;
+
+/** 지금 구역에서 전에 있었던 일: 이번에 머무는 동안의 최근 요약은 빼고, 장면 요약을 먼저 최근 것부터 */
 function zoneLines(state: GameState, content: Content, summaries: readonly TurnSummary[]): string[] {
   const zone = state.playerZone;
   if (!zone) return [];
   const zoneName = content.locations[zone]?.name ?? null;
   let i = summaries.length - 1;
   while (i >= 0 && atZone(summaries[i]!, zone, zoneName)) i--;
-  const before = summaries.slice(0, i + 1).filter((s) => atZone(s, zone, zoneName));
+  const before = summaries.filter((s, n) => atZone(s, zone, zoneName) && (n <= i || s.time <= state.time - ZONE_STAY_OLD));
   if (before.length === 0) return [];
-  return [`- ${zoneName ?? zone}에서 전에 있었던 일:`, ...before.slice(-HISTORY_PER_ZONE).map((s) => `  · ${snippet(s)}`)];
+  const scenes = before.filter((s) => s.kind === "scene").slice(-HISTORY_PER_ZONE);
+  const room = HISTORY_PER_ZONE - scenes.length;
+  const turns = room > 0 ? before.filter((s) => s.kind !== "scene").slice(-room) : [];
+  const picked = [...scenes, ...turns].sort((a, b) => a.time - b.time || a.turn - b.turn);
+  return [`- ${zoneName ?? zone}에서 전에 있었던 일:`, ...picked.map((s) => `  · ${snippet(s)}`)];
 }
 
 /** 장면 정보의 "함께 겪은 일" 덩어리. 붙일 것이 없으면 빈 글 */
 export function describeSharedHistory(state: GameState, content: Content, summaries: readonly TurnSummary[]): string {
-  const people = state.scene.present.flatMap((id) => personLines(state, content, id, summaries));
+  const blocks = state.scene.present.map((id) => personBlock(state, content, id, summaries)).filter((b): b is PersonBlock => !!b);
+  // 같은 요약이 여러 사람에게 실리면 한 번만 싣는다 (PT48 h: 같은 장면 줄이 사람마다 네 번 되풀이됐다)
+  const shown = new Set<string>();
+  const people = blocks.flatMap((b) => [
+    b.head,
+    ...b.picks.map((s) => {
+      const key = keyOf(s);
+      if (shown.has(key)) return `  · [${formatTime(s.time)}] 위와 같은 일`;
+      shown.add(key);
+      return `  · ${snippet(s)}`;
+    }),
+  ]);
   const zone = zoneLines(state, content, summaries);
   if (people.length === 0 && zone.length === 0) return "";
   return [
-    "함께 겪은 일 (주인공의 일지에서. 처음 만나는 사이·처음 온 곳처럼 굴지 않는다. 여기 없는 지난 일은 지어내지 말고 recall로 찾는다):",
+    "함께 겪은 일 (주인공의 그때 일지에서. 그 뒤에 바뀐 것은 지금 상태·임무 줄이 맞다. 처음 만나는 사이·처음 온 곳처럼 굴지 않는다. 여기 없는 지난 일은 지어내지 말고 recall로 찾는다):",
     ...people,
     ...zone,
   ].join("\n");

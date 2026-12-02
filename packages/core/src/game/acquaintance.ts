@@ -55,6 +55,22 @@ export function headingAs(state: GameState, content: Content, viewer: string, ta
   return c.extra ? `${c.name} (${c.extra.label})` : c.name;
 }
 
+/**
+ * 주인공이 그 사람을 처음 마주친 때 (만남 기억 "○○와 마주쳤다."의 시각). 기억이 없으면(원래 알던 사이 등) null.
+ * "만난 적" 판정은 화면마다 이것 하나를 근거로 한다 (PT47·48: 방금 만든 엑스트라에게 "전에 마주친 적이 있다")
+ */
+/** 이 안에 처음 마주쳤으면 "방금 처음 마주친 사이"로 본다 (분) */
+export const JUST_MET_MINUTES = 120;
+
+export function firstMetAt(state: GameState, content: Content, id: string): number | null {
+  const c = state.characters[id];
+  if (!c) return null;
+  const opening = `${josa(aliasOf(state, content, id), "과/와")} 마주쳤다.`;
+  const named = `${josa(c.name, "과/와")} 마주쳤다.`;
+  const met = (state.beliefs[state.playerId] ?? []).filter((b) => b.fact.startsWith(opening) || b.fact.startsWith(named));
+  return met.length ? Math.min(...met.map((b) => b.learnedAt)) : null;
+}
+
 /** 현재 플레이어 캐릭터가 부르는 말 (가장 흔한 경우) */
 export const playerCalls = (state: GameState, content: Content, target: string) => nameAs(state, content, state.playerId, target);
 

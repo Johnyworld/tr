@@ -1,3 +1,4 @@
+import { zoneOf } from "../rules/place.ts";
 import { missionExcuse } from "../rules/blame.ts";
 import { neighbors } from "../sim/war.ts";
 import { mkdtempSync } from "node:fs";
@@ -464,8 +465,10 @@ describe("플레이 테스트 12: 누설과 작은 버그 (셋째)", () => {
   it("낯선 사람의 짐은 [GM 전용]으로 실린다", () => {
     const w = world("role_l_wanderer");
     const zone = w.state().playerZone!;
-    const npc = Object.values(content.npcs).find((n) => !(w.state().known[w.state().playerId] ?? []).includes(n.id))!;
-    w.executeTool("npc_presence", { npc_id: npc.id, action: "enter" });
+    // 같은 구역에 있는 낯선 사람 (다른 구역의 사람은 npc_presence로 부르지 못한다, 12-375)
+    const npc = Object.values(content.npcs).find((n) => !(w.state().known[w.state().playerId] ?? []).includes(n.id) && zoneOf(w.state(), content, n.id) === zone)!;
+    expect(npc).toBeTruthy();
+    expect(w.executeTool("npc_presence", { npc_id: npc.id, action: "enter" }).ok).toBe(true);
     expect(w.sceneForGm()).toContain("[GM 전용] 지닌 것");
     expect(zone).toBeTruthy();
   });

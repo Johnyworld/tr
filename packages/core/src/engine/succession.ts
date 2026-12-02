@@ -1,3 +1,4 @@
+import { givenOf } from "../game/names.ts";
 import { heldOf } from "../rules/held.ts";
 import { sagaChronicle } from "../rules/saga.ts";
 import { checkResolve } from "./resolve.ts";
@@ -238,6 +239,14 @@ export function switchCharacter(
       const problem = checkName(name);
       if (problem) return { ok: false, error: problem };
       made.name = name.trim();
+    }
+    // 이 세계에 같은 이름(성을 뺀 이름)의 산 사람이 있으면 다른 이름을 고르게 한다 (12-375, PT48 i: 새 주인공 "미나"와 같은 무리 오미나)
+    // 첫 주인공은 월드 인물 이름을 바꾸지만(12-260), 이어 하는 세계에서는 이전 주인공이 알던 사람의 이름이 바뀌면 안 된다
+    {
+      const surnames = content.scenario.names?.surnames ?? [];
+      const mine = givenOf(made.name, surnames);
+      const clash = Object.values(state.characters).find((c) => !c.dead && c.id !== previous.id && givenOf(c.name, surnames) === mine);
+      if (clash) return { ok: false, error: `이 세계에 같은 이름의 사람이 이미 있다 (${clash.name}). 헷갈리지 않게 다른 이름을 고른다 (시간은 흐르지 않았다).` };
     }
     // 두 번째 주인공부터는 시나리오 없이 세계만 이어 간다 (기획서 12.4.1)
     store.append({ type: "character_switched", characterId: id, character: made, known: [...role.known_npcs], roleId: role.id, ...(seat.custom ? { customRole: role } : {}), scenarioRole: "" });

@@ -50,7 +50,7 @@ import { describeCompanions } from "../game/companions.ts";
 import { commanderOf } from "../game/missions.ts";
 import { weatherNow } from "../sim/weather.ts";
 import { describeExtraTemplates } from "./extras.ts";
-import { aliasOf, hasMet, headingAs, knowsName } from "../game/acquaintance.ts";
+import { aliasOf, firstMetAt, hasMet, headingAs, JUST_MET_MINUTES, knowsName } from "../game/acquaintance.ts";
 import { isIncapacitated, waterHere } from "./body.ts";
 import { attractionOf, looksOf, oppositeSex, sameSex, traitLabels } from "./traits.ts";
 import { DIFFICULTY_MODIFIER } from "../rules/check.ts";
@@ -250,8 +250,12 @@ function attractionNotes(content: Content, npc: Character, player: Character): s
 }
 
 function describePresentNpcs(state: GameState, content: Content, player: Character): string {
-  if (state.scene.present.length === 0) return "함께 있는 인물: 없음 (이름 있는 인물이 등장하면 npc_presence로 알린다)";
-  const cards = state.scene.present.map((id) => {
+  // 숨진 사람·짐승은 인물 카드가 아니라 유해 한 줄로 (12-375, PT48 c: 죽인 감염체가 "함께 있는 인물"에 카드째 남았다)
+  const fallen = state.scene.present.filter((id) => state.characters[id]?.dead);
+  const fallenLines = fallen.map((id) => `- ${playerCalls(state, content, id)} (${id}): 숨졌다. 유해의 소지품은 판정 없이 뒤질 수 있다: ${describeInventory(content, state.characters[id]!.inventory)}`);
+  const alive = state.scene.present.filter((id) => !state.characters[id]?.dead);
+  if (alive.length === 0) return ["함께 있는 인물: 없음 (이름 있는 인물이 등장하면 npc_presence로 알린다)", ...(fallenLines.length ? ["여기 쓰러진 유해:", ...fallenLines] : [])].join("\n");
+  const cards = alive.map((id) => {
     const npc = content.npcs[id];
     const character = state.characters[id];
     if (npc && character) return describeNpcCard(state, content, npc, character, player);
@@ -267,7 +271,7 @@ function describePresentNpcs(state: GameState, content: Content, player: Charact
         ? `[GM 전용, 성인 주제] ${playerCalls(state, content, id)}: ${MENACE_LABELS[state.characters[id]!.menace!]}. 판정과 이야기로만 다룬다 (위협·시도까지, 행위는 그리지 않는다)`
         : `[GM 전용] ${playerCalls(state, content, id)}: ${MENACE_COVER}. 판정과 이야기로만 다룬다`,
     );
-  return [`함께 있는 인물:\n${cards.join("\n\n")}`, ...menace].join("\n");
+  return [`함께 있는 인물:\n${cards.join("\n\n")}`, ...menace, ...(fallenLines.length ? ["여기 쓰러진 유해:", ...fallenLines] : [])].join("\n");
 }
 
 /**
@@ -304,7 +308,7 @@ function describeExtraCard(state: GameState, content: Content, c: Character, pla
     ...(animal ? [] : [originLine(content, c)].filter((x): x is string => !!x)),
     ...(animal ? [] : [troubleLine(state, content, c)].filter((x): x is string => !!x)),
     ...attractionNotes(content, c, player),
-    ...(animal ? [] : nameNotes(state, player.id, c.id)),
+    ...(animal ? [] : nameNotes(state, content, player.id, c.id)),
     ...(animal ? [] : rumorLines(state, content, c.id)),
     ...(animal ? [] : [...promiseLines(state, content, c.id), ...requestOfferLines(state, content, c.id)]),
     ...(isQuestTarget(state, c.id) ? ["[GM 전용] 주인공이 받은 의뢰의 목표다"] : []),
@@ -413,7 +417,7 @@ function describeNpcCard(
     ...[knowsPlayerSecretLine(content, state, npc.id)].filter((x): x is string => !!x),
     ...[troubleLine(state, content, character)].filter((x): x is string => !!x),
     ...attractionNotes(content, character, player),
-    ...nameNotes(state, player.id, npc.id),
+    ...nameNotes(state, content, player.id, npc.id),
     `행동 규칙:\n${npc.rules.map((r) => `  - ${m(r)}`).join("\n") || "  - 없음"}`,
     `이 인물이 아는 것 (물으면 말해 줄 수 있다):\n${knows.join("\n") || "  - 특별히 없음"}`,
     ...placeGuideLines(state, content, npc.id),
@@ -479,7 +483,15 @@ function describeOwnDeeds(state: GameState): string {
  * 이름을 아는지에 따른 연기 메모 (기획서 6.3). 이름을 모르면 GM이 그 이름을 쓰지 않게,
  * 상대가 당신 이름을 모르면 이름으로 부르지 않게 한다
  */
-function nameNotes(state: GameState, viewer: string, id: string): string[] {
+/** 그 인물이 당신 얼굴을 아는지: 만남 기억의 시각으로 (방금 처음 마주쳤으면 "전에"라고 하지 않는다) */
+function metNote(state: GameState, content: Content, viewer: string, id: string): string {
+  if (!hasMet(state, id, viewer)) return "처음 보는 얼굴이다";
+  const at = viewer === state.playerId ? firstMetAt(state, content, id) : null;
+  if (at === null) return "얼굴은 안다: 전에 마주친 적이 있다";
+  return at >= state.time - JUST_MET_MINUTES ? "방금 처음 마주쳤다" : `얼굴은 안다: ${formatTime(at)}에 처음 마주쳤다`;
+}
+
+function nameNotes(state: GameState, content: Content, viewer: string, id: string): string[] {
   const notes: string[] = [];
   if (!knowsName(state, viewer, id)) {
     notes.push("당신은 이 인물의 이름을 모른다 (호칭으로 부른다). 상대가 이름을 밝히거나 누가 그 이름을 부르면 learn_name(who: player). 이름을 지어내지 않는다");
@@ -488,7 +500,7 @@ function nameNotes(state: GameState, viewer: string, id: string): string[] {
   notes.push(
     knowsName(state, id, viewer)
       ? "이 인물은 당신의 이름을 안다 (이미 아는 사이다. 처음 보는 사람처럼 대하거나 누구냐, 새로 왔냐고 묻지 않는다)"
-      : `이 인물은 당신의 이름을 모른다 (이름으로 부르지 않는다. ${hasMet(state, id, viewer) ? "얼굴은 안다: 전에 마주친 적이 있다" : "처음 보는 얼굴이다"}). 당신이 이름을 밝히거나 불리면 learn_name(who: target)`,
+      : `이 인물은 당신의 이름을 모른다 (이름으로 부르지 않는다. ${metNote(state, content, viewer, id)}). 당신이 이름을 밝히거나 불리면 learn_name(who: target)`,
   );
   return notes;
 }

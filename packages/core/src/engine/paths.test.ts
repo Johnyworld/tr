@@ -1,3 +1,4 @@
+import { zoneOf } from "../rules/place.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,7 +54,8 @@ describe("무소속이 무리에 들어간다", () => {
     const role = w.content.roles[w.state().roleId]!;
     expect(role.commander).toBeTruthy();
     expect(w.sceneForGm()).toContain("붉은연합의 문화 (규율: 군율)");
-    // 상관을 불러 세우면 다음 행동부터 그날의 임무를 받을 수 있다
+    // 상관 앞에 서면 다음 행동부터 그날의 임무를 받을 수 있다 (다른 구역의 상관은 npc_presence로 부르지 못한다, 12-375)
+    w.runCheat(`~goto ${zoneOf(w.state(), w.content, role.commander!)}`);
     expect(w.executeTool("npc_presence", { npc_id: role.commander!, action: "enter" }).ok).toBe(true);
     expect(w.executeTool("take_action", act("조장 옆에 선다")).ok).toBe(true);
     const offer = w.state().offers?.templateIds[0];

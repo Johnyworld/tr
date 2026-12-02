@@ -42,7 +42,8 @@ describe("빚 (기획서 9.10)", () => {
     for (let i = 0; i < 6 && !passed(); i++) {
       w.executeTool("take_action", act("물통을 진다", { check: { move: "endure", stat: "vitality", difficulty: "very_easy", harm_on_failure: "none", harm_cause: "" }, for_mission: true }));
     }
-    if (!w.state().scene.present.includes(boss)) w.executeTool("npc_presence", { npc_id: boss, action: "enter" });
+    // 거점으로 돌아와 상관 앞에 선다 (다른 구역의 상관은 npc_presence로 부르지 못한다, 12-375)
+    if (!w.state().scene.present.includes(boss)) w.ctx().store.append({ type: "npc_entered", npcId: boss });
     // 그사이 열린 이야기는 두고 간다 (12-240: 이야기가 열려 있으면 보고 전에 먼저 받는다)
     if (w.state().activeStorylet) w.executeTool("take_action", act("이야기를 두고 보고하러 간다", { ignore_story: true }));
     const out = w.executeTool("report_mission", { final: true });

@@ -81,7 +81,7 @@ export function scopeFinds(scope: SearchScope, outcome: CheckOutcome | null, rng
  * - 찾은 것은 바로 주인공의 소지품에 들어간다. 무엇을 얼마나 찾는지는 코드가 정한다 (원칙 2)
  * hurt: 이번 수색에서 다쳤다 (그날 그 칸 수색은 다시 다치지 않는다)
  */
-export function scavenge(ctx: ToolContext, outcome: CheckOutcome | null, opts: { scope?: string | null; hurt?: boolean } = {}): { lines: string[]; displays: ToolDisplayEvent[] } {
+export function scavenge(ctx: ToolContext, outcome: CheckOutcome | null, opts: { scope?: string | null; hurt?: boolean; from?: string | null } = {}): { lines: string[]; displays: ToolDisplayEvent[] } {
   const { store, content, rng } = ctx;
   const state = store.getState();
   const zone = state.playerZone;
@@ -109,7 +109,8 @@ export function scavenge(ctx: ToolContext, outcome: CheckOutcome | null, opts: {
   const displays: ToolDisplayEvent[] = [];
   const names: string[] = [];
   for (const [item, quantity] of found) {
-    store.append({ type: "item_granted", to: state.playerId, itemId: item, quantity });
+    // 무리 거점에서 뒤져 챙긴 것은 그 무리 몫이다 (12-375)
+    store.append({ type: "item_granted", to: state.playerId, itemId: item, quantity, ...(opts.from ? { from: opts.from } : {}) });
     const itemName = content.items[item]?.name ?? item;
     names.push(`${itemName} ×${quantity}`);
     displays.push({ type: "item", fromName: "", toName: player.name, itemName, quantity });

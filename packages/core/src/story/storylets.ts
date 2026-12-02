@@ -194,6 +194,14 @@ function backgroundCast(state: GameState, content: Content, kind: "enemy" | "ene
 /** 엑스트라로 채울 배역의 자리표시 (발동하면 만든 인물 id로 바뀐다) */
 export const EXTRA_CAST_PREFIX = "@extra:";
 
+/**
+ * 이야기를 열 때의 배역: 골라 뽑다가 막히면(앞 배역이 뒷 배역의 하나뿐인 후보를 가져감) 차례대로 다시 고른다.
+ * 그래도 못 채우면 null: 부르는 곳은 이야기를 열지 않는다 (PT48 c: 배역 없이 "{pious:이/가}"가 열렸다)
+ */
+export function castOrFirst(state: GameState, content: Content, storylet: StoryletContent, rng: Rng | null): Record<string, string> | null {
+  return pickCast(state, content, storylet, rng) ?? pickCast(state, content, storylet, null);
+}
+
 /** 배역을 고른다. 한 사람이 두 배역을 맡지 않는다. 채울 수 없으면 null */
 export function pickCast(state: GameState, content: Content, storylet: StoryletContent, rng: Rng | null, at: number = state.time): Record<string, string> | null {
   const cast: Record<string, string> = {};

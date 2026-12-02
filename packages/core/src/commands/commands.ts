@@ -10,7 +10,7 @@ import { rankName } from "../game/ranks.ts";
 import { disciplineOf } from "../game/culture.ts";
 import { memoAccess } from "../game/memo.ts";
 import { josa } from "../text.ts";
-import { headingAs, knowsDeath, playerCalls, withKnownNames } from "../game/acquaintance.ts";
+import { hasMet, headingAs, knowsDeath, playerCalls, withKnownNames } from "../game/acquaintance.ts";
 import { traitLabels } from "../engine/traits.ts";
 import { growthLine } from "../engine/growth.ts";
 import { skillLines } from "../rules/skill.ts";
@@ -320,7 +320,8 @@ const people: CommandDef = {
             "나에 대한 태도 (마지막으로 만났을 때)",
             ...p.attitude.map((x) => gaugeLine(x.label, x.value - RELATION_MIN, RELATION_MAX - RELATION_MIN, `${x.word} ${signed(x.value)}`)),
           ]
-        : ["아직 직접 만나 본 적이 없습니다. 태도는 만나 봐야 압니다."]),
+        : // 얼굴·이름을 아는 사이면 "만나 본 적이 없다"고 하지 않는다 (PT47 b: 장면 정보는 "원래 알던 사이"인데 ?인물은 "만나 본 적이 없다")
+          [hasMet(state, state.playerId, id) ? "나를 어떻게 여기는지는 아직 모릅니다. 마주하고 겪어 봐야 압니다." : "아직 직접 만나 본 적이 없습니다. 태도는 만나 봐야 압니다."]),
       ...(p.knowsMySecret ? ["", `이 사람은 내 비밀(${p.knowsMySecret})을 안다.`] : []),
       ...(p.offers.length ? ["", ...p.offers] : []),
       ...(p.facts.length ? ["", "이 인물에 대해 아는 것", ...p.facts.map((b) => `  [${b.source}] ${b.fact}`)] : []),
@@ -473,7 +474,13 @@ const journal: CommandDef = {
         ? shown.map((s) => `  ${formatTime(s.time)}${s.kind === "scene" ? " [장면]" : ""}  ${s.text.replace(/\s+/g, " ")}`)
         : ["  기록이 없습니다."]),
       ...(entries.length > 0 && !query
-        ? ["", `${page}/${pages}쪽 (전체 ${entries.length}개, 최근 것부터)${nav.length ? `  ${nav.join(" · ")}` : ""}${pages > 1 ? `  찾기: ${p}일지 검색어` : ""}`]
+        ? [
+            "",
+            // 없는 쪽을 부르면 말없이 마지막 쪽을 보이지 않는다 (PT47·48)
+            ...(pageArg !== null && pageArg > pages ? [`${pageArg}쪽은 없습니다 (전체 ${pages}쪽). 마지막 쪽을 보여 줍니다.`] : []),
+            // "?일지 검색어"를 글자 그대로 따라 하면 "검색어"를 찾았다 (PT48 j)
+            `${page}/${pages}쪽 (전체 ${entries.length}개, 최근 것부터)${nav.length ? `  ${nav.join(" · ")}` : ""}${pages > 1 ? `  찾기: ${p}일지 뒤에 찾을 말 (예: ${p}일지 약속)` : ""}`,
+          ]
         : []),
       ...(query && entries.length > shown.length ? ["", `최근 ${shown.length}개만 보여 줍니다 (찾은 것 ${entries.length}개).`] : []),
     ].join("\n");

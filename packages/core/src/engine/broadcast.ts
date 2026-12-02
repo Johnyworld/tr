@@ -3,7 +3,7 @@ import type { Content } from "../content/schemas.ts";
 import type { GameState } from "../game/state.ts";
 import { dayOf } from "../rules/time.ts";
 import { josa } from "../text.ts";
-import { fillStorylet, pickCast, pickStorylet, roadStorylets, storyletVars } from "../story/storylets.ts";
+import { fillStorylet, castOrFirst, pickStorylet, roadStorylets, storyletVars } from "../story/storylets.ts";
 import { fireStorylet, storySetup, storyTitle, maskUnknownNames } from "./storyletTools.ts";
 import type { ToolContext, ToolDisplayEvent } from "./toolkit.ts";
 
@@ -36,7 +36,9 @@ export function runBroadcast(ctx: ToolContext): { lines: string[]; displays: Too
   const candidates = roadStorylets(state, content, r.tag, state.time);
   const storylet = rng() < r.chance ? pickStorylet(candidates, rng) : null;
   if (!storylet) return { lines: ["송신 버튼을 놓고 기다렸지만 잡음뿐이다. 아무도 응답하지 않았다."], displays: [] };
-  const displays = fireStorylet(ctx, storylet, pickCast(state, content, storylet, rng)!);
+  const picked = castOrFirst(state, content, storylet, rng);
+  if (!picked) return { lines: ["송신 버튼을 놓고 기다렸지만 잡음뿐이다. 아무도 응답하지 않았다."], displays: [] };
+  const displays = fireStorylet(ctx, storylet, picked);
   const now = store.getState();
   const cast = now.activeStorylet?.cast ?? {};
   displays.push({ type: "storylet", event: "started", title: storyTitle(now, content, storylet), detail: maskUnknownNames(now, content, fillStorylet(storySetup(now, storylet), storyletVars(now, content, cast))) });

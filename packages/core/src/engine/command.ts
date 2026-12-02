@@ -202,6 +202,8 @@ export function runSquadOrders(ctx: ToolContext): ToolDisplayEvent[] {
   const due = Object.entries(store.getState().squadOrders ?? {})
     .filter(([id, o]) => o.until <= store.getState().time || (!!taskOf(content, o.task)?.intercepts && squadInterceptBack(store.getState(), id)))
     .sort(([a, x], [b, y]) => x.until - y.until || a.localeCompare(b));
+  // 한 무리로 나간 가로막기는 이끈 사람의 보고를 무리 모두의 줄에 (12-375, PT48 f: 한 사람 줄에만 남고 이끈 사람은 "함께 돌아왔다"뿐)
+  const groupReport = new Map<string, { report: string; outcome: CheckOutcome | null }>();
   for (const [id, order] of due) {
     const state = store.getState();
     const npc = state.characters[id];
@@ -236,7 +238,8 @@ export function runSquadOrders(ctx: ToolContext): ToolDisplayEvent[] {
     if (task.intercepts) {
       const done = collectSquadIntercept(ctx, id);
       if (!done) {
-        store.append({ type: "squad_order_done", npcId: id, task: task.id, outcome: null, report: `${josa(name, "이/가")} 함께 돌아왔다.` });
+        const shared = groupReport.get(id);
+        store.append({ type: "squad_order_done", npcId: id, task: task.id, outcome: shared?.outcome ?? null, report: shared?.report ?? `${josa(name, "이/가")} 함께 돌아왔다.` });
         continue;
       }
       const r = done.result;
@@ -263,10 +266,12 @@ export function runSquadOrders(ctx: ToolContext): ToolDisplayEvent[] {
         if (r.won && task.rewards.merit > 0) {
           store.append({ type: "merit_awarded", characterId: state.playerId, delta: task.rewards.merit, reason: `분대: ${task.label}` });
           lines.push(`분대가 해낸 일로 공적 +${task.rewards.merit}`);
+          // 레벨업 안내는 보고 글이 아니라 GM에게 따로 (PT48 f: 분대원 보고 줄에 "서윤의 레벨이 올랐다"가 섞였다)
           const levelUp = gainMeritXp(ctx, state.playerId, task.rewards.merit);
-          if (levelUp) lines.push(levelUp);
+          if (levelUp) displays.push({ type: "belief", fact: "", sourceLabel: "", note: levelUp });
         }
       }
+      for (const m of squad) if (m !== id) groupReport.set(m, { report: lines.join(" · "), outcome });
       store.append({ type: "squad_order_done", npcId: id, task: task.id, outcome, report: lines.join(" · ") });
       displays.push({ type: "mission", event: "reported", title: `${SQUAD_REPORT_PREFIX}${leadName} · ${task.label}`, detail: !r ? "아무도 오지 않음" : r.won ? "물리침" : "밀림" });
       continue;
@@ -333,8 +338,9 @@ export function runSquadOrders(ctx: ToolContext): ToolDisplayEvent[] {
         store.append({ type: "merit_awarded", characterId: state.playerId, delta: merit, reason: `분대: ${task.label}` });
         // 공적이 바뀌면 까닭과 함께 알린다 (플레이 테스트 13: 공적이 말없이 올랐다)
         lines.push(`분대가 해낸 일로 공적 +${merit}`);
+        // 레벨업 안내는 보고 글에 남기지 않는다: learn_skill 뒤에도 분대 줄에 남았다 (PT48 h)
         const levelUp = gainMeritXp(ctx, state.playerId, merit);
-        if (levelUp) lines.push(levelUp);
+        if (levelUp) gmNotes.push(levelUp);
       }
       // 위험한 일을 맡기고 해내면 믿음도 쌓인다 (설계 목록 7-4, PT16~20: 신뢰가 내려가기만 했다)
       if (task.dangerous && !half) {
@@ -461,7 +467,8 @@ export function describeSquadForGm(state: GameState, content: Content): string {
     lines.push(`- ${name} (${id}): ${doing}${report && !o ? ` · 마지막 보고: ${report.text}` : ""}`);
   }
   for (const id of lost) lines.push(`- ${playerCalls(state, content, id)} (${id}): ${state.squadReports[id]?.text ?? "분대에 없다"}`);
-  if (tasks.length) lines.push(`맡길 수 있는 일: ${tasks.map((t) => `${t.id} ${t.label}${t.needs_zone ? " [구역]" : ""}${t.dangerous ? " [위험]" : ""}`).join(" / ")}`);
+  // [위험]은 고르는 인자가 아니라 그 일의 성질이다 (PT48 f·j: 인자처럼 읽혀 "search heavy"를 넣었다)
+  if (tasks.length) lines.push(`맡길 수 있는 일 ([구역]은 zone 인자가 필요, 위험한 일은 빗나가면 다치고 해내면 믿음이 는다): ${tasks.map((t) => `${t.id} ${t.label}${t.needs_zone ? " [구역]" : ""}${t.dangerous ? " (위험한 일)" : ""}`).join(" / ")}`);
   return lines.join("\n");
 }
 

@@ -817,6 +817,10 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     if (to === undefined) {
       return { ok: false, error: `주인공이 아는 장소가 아니다: ${input.place_to}. 갈 수 있는 곳: ${placeChoices(start, content) || "없음"}. 모르는 곳은 문을 지나 찾아가고, 콘텐츠에 없는 곳(누구의 방·화장실 등)이면 spawn_place로 만든다 (시간은 흐르지 않았다).` };
     }
+    // 이미 있는 장소로 옮기기만 하면 시간 없이 알린다 (12-375, PT47·48: 거절 없이 5분이 흘렀다). 다른 할 일이 있으면 place_to만 없는 셈 친다
+    if ((to?.id ?? null) === (currentPlace(start, content)?.id ?? null) && !input.check && !input.activity && !input.target && !input.use_item && !input.treatment) {
+      return { ok: false, error: `이미 ${to?.name ?? "그 자리"}에 있다. 여기서 할 일이 있으면 place_to 없이 부른다 (시간은 흐르지 않았다).` };
+    }
     // 장소는 이웃으로 한 칸씩만 옮긴다 (12-352, 사용자 결정: 아는 곳이어도 지금 자리와 이어져 있지 않으면 한 번에 가지 않는다). 적 땅에서는 처음부터 그랬다 (B③ 12-273, 장소 개편에서 이웃으로. PT16~19 졸병: 담 밖에서 수용소 철망 앞까지 곧장 갔다).
     // 지나는 장소마다 그곳 사람이 알아볼 수 있다 (12-271)
     const herePlace = currentPlace(start, content);
@@ -843,6 +847,12 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   // 구역을 옮길 때 with의 사람은 함께 간다 (PT15). 갇힌 사람은 내가 함께 갇혀 달아날 때만 데려간다
   const lockedWith = input.move_to && !heldOf(player) ? input.with.find((id) => !!heldOf(start.characters[id])) : undefined;
   if (lockedWith) return { ok: false, error: `${josa(playerCalls(start, content, lockedWith), "은/는")} 갇혀 있어 데려갈 수 없다. 먼저 풀어 줄 방법을 찾는다 (시간은 흐르지 않았다).` };
+  // 동행은 늘 따라온다: leave에 넣어도 두고 갈 수 없으니 알린다 (12-375, PT48 j: leave에 넣은 동행·분대원이 말없이 따라왔다)
+  const stayingCompanion = (input.move_to || placeMove) ? input.leave.find((id) => start.companions.includes(id)) : undefined;
+  if (stayingCompanion) {
+    const squad = start.bonds?.[stayingCompanion]?.kind === "squad";
+    return { ok: false, error: `${josa(`${playerCalls(start, content, stayingCompanion)}(${stayingCompanion})`, "은/는")} 동행이라 늘 함께 간다. 여기 두고 가려면 먼저 ${squad ? "squad_order로 일을 맡기거나 " : ""}companion_part(how: wait)로 남게 한 뒤 옮긴다 (시간은 흐르지 않았다).` };
+  }
   // 함께 걷던 사람을 말없이 두고 가지 않는다 (공통 규칙 15, 12-368): 바로 앞 이동에 함께 온 사람은 이번에도 데려갈지 두고 갈지 정한다
   if (input.move_to || placeMove) {
     const undecided = undecidedWalkers(start, [...input.with, ...input.leave, ...(placeMove ? placeMove.involved : [])]);
@@ -1213,7 +1223,7 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     const scopeFor = searchScopeOf(content, input.activity.scope);
     const found = target
       ? { ...findShop(ctx, target, outcome, scopeFor ? searchUnits(content, scopeFor) : 1, searchHurt), displays: [] as ToolDisplayEvent[] }
-      : scavenge(ctx, outcome, { scope: input.activity.scope, hurt: searchHurt });
+      : scavenge(ctx, outcome, { scope: input.activity.scope, hurt: searchHurt, from: baseStockOwner(ctx, exposed, !!forMission) });
     // 적 땅에서는 숨는 판정 하나로 찾는 양까지 정한다 (한 행동에 판정은 하나, 플레이 테스트 13: 수색을 굴리지 않았는데 물건이 나왔다)
     if (exposed && input.check) lines.push(`숨어서 뒤졌다: ${moveLabel(scenario, input.check.move)} 판정 결과로 찾는 양도 정했다.`);
     lines.push(...found.lines);
@@ -2204,4 +2214,12 @@ function lureAt(ctx: ToolContext): { ok: true; lines: string[]; displays: ToolDi
     ? `${josa(content.items[item]?.name ?? item, "을/를")} 불어 소리를 냈다. 소리 난 쪽으로 무언가 다가온다 (이 구역에 소음이 남아 감염체가 몰려들 수 있다). 꾀어낸 상대의 움직임은 장면에 맞게 서술한다.`
     : "꾀어낼 물건이 없어 소리쳐 불렀다. 소리가 크게 퍼지고 내 자리도 드러났다 (이 구역에 소음이 크게 남아 감염체가 몰려들 수 있다).";
   return { ok: true, lines: [line], displays: [] };
+}
+
+/** 무리 거점에서 임무 아닌 일로 뒤지면 찾은 것은 그 무리 몫이다 (아래 도둑질 판정과 같은 조건, 12-375) */
+function baseStockOwner(ctx: ToolContext, exposed: boolean, forMission: boolean): string | null {
+  const s = ctx.store.getState();
+  const zone = s.playerZone;
+  const owner = zone ? s.zones[zone]?.owner : null;
+  return !exposed && !forMission && zone && ctx.content.locations[zone]?.kind === "base" && owner ? owner : null;
 }

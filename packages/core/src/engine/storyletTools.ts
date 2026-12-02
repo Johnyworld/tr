@@ -33,7 +33,7 @@ import { harmTrack} from "../scenario/scenario.ts";
 import { changeCondition, shakeNerves } from "./body.ts";
 import { disposition, neighbors } from "../sim/war.ts";
 import { createExtraCharacter } from "./extras.ts";
-import { EXTRA_CAST_PREFIX, dedupeAlias, storyletAllowed, inCrisis, isMature, storyletOf, WORLD_TAG } from "../story/storylets.ts";
+import { castOrFirst, EXTRA_CAST_PREFIX, dedupeAlias, storyletAllowed, inCrisis, isMature, storyletOf, WORLD_TAG } from "../story/storylets.ts";
 import { isMust, justHadStory, storyText } from "../rules/storySlot.ts";
 import {hereWithMe, placeById, storyIndoor, storySummonsTo, movePlayer, STEP_MINUTES, stepsBetween, whereIs, whereLabel, currentPlace, arrivalPlace, nearestRoad, knowsPlace, placeHint, PLACE_HINT_RUMOR_CHANCE } from "../rules/place.ts";
 import { improviseStorylet, lapseImprovSlot, openImprovSlot, shouldImprovise } from "./improvStory.ts";
@@ -146,7 +146,9 @@ export function runStorylets(ctx: ToolContext, options: { urgentOnly?: boolean; 
   if (!storylet) return displays;
   // 반복 이야기(템플릿)가 골리면 그 자리를 GM이 지은 이야기로 (12-247, scenario.improv)
   if (shouldImprovise(state, content, storylet, state.time)) return [...displays, ...openImprovSlot(ctx)];
-  displays.push(...fireStorylet(ctx, storylet, pickCast(state, content, storylet, rng)!));
+  const cast = castOrFirst(state, content, storylet, rng);
+  if (!cast) return displays;
+  displays.push(...fireStorylet(ctx, storylet, cast));
   displays.push({ type: "storylet", event: "started", title: storyTitle(store.getState(), content, storylet), detail: setupText(store.getState(), content) });
   return displays;
 }
@@ -456,8 +458,10 @@ export const resolveStorylet = defineTool({
     const detoured = !choice.check && effects.some((e) => "delay" in e)
       ? Object.entries(a.cast).filter(([, id]) => { const c = ctx.store.getState().characters[id]; return !!c && !c.dead && isCreature(ctx.content, c); }).map(([k]) => k)
       : [];
+    // 멀리서 온 배역(afar)은 그 일로 왔으니 이야기가 끝나면 돌아간다 (12-375, PT48 j: 하얀매 심부름꾼이 나흘 뒤에도 "함께 있음")
+    const visitors = Object.keys(a.cast).filter((key) => a.storylet.cast[key]?.afar && !ctx.store.getState().companions.includes(a.cast[key]!));
     // 선택지가 떠나보내는 배역 (12-262)
-    for (const key of [...new Set([...(choice.leaves ?? []), ...detoured])]) {
+    for (const key of [...new Set([...(choice.leaves ?? []), ...detoured, ...visitors])]) {
       const id = a.cast[key];
       if (id && ctx.store.getState().scene.present.includes(id)) {
         ctx.store.append({ type: "npc_left", npcId: id });
@@ -1347,7 +1351,9 @@ export function runRoadEvent(ctx: ToolContext, risk = 1): ToolDisplayEvent[] {
   // 12-305의 "길목 이야기 먼저"는 12-313에 길목을 구역으로 합치며 뺐다 (길목 이야기는 주인 없는 땅의 길 이야기로, 이야기 묶음에서 다시 본다)
   const storylet = pickStorylet(candidates, rng);
   if (!storylet) return [];
-  const displays = fireStorylet(ctx, storylet, pickCast(state, content, storylet, rng)!);
+  const cast = castOrFirst(state, content, storylet, rng);
+  if (!cast) return [];
+  const displays = fireStorylet(ctx, storylet, cast);
   displays.push({ type: "storylet", event: "started", title: storyTitle(store.getState(), content, storylet), detail: setupText(store.getState(), content) });
   // 왜 이 길에서 마주쳤는지 (플레이어가 원인을 알아챌 수 있게)
   if (cause) displays.push({ type: "belief", fact: cause, sourceLabel: "", note: `(길 위의 일이 잦은 까닭: ${cause}. 서술에 녹인다)` });
@@ -1362,7 +1368,9 @@ export function runTagEvent(ctx: ToolContext, tag: string): ToolDisplayEvent[] {
   // 한 일의 결과라 하루 상한·위협 간격에 걸리지 않는다
   const storylet = pickStorylet(roadStorylets(state, content, tag, state.time, { pacing: false }), rng);
   if (!storylet) return [];
-  const displays = fireStorylet(ctx, storylet, pickCast(state, content, storylet, rng)!);
+  const cast = castOrFirst(state, content, storylet, rng);
+  if (!cast) return [];
+  const displays = fireStorylet(ctx, storylet, cast);
   displays.push({ type: "storylet", event: "started", title: storyTitle(store.getState(), content, storylet), detail: setupText(store.getState(), content) });
   return displays;
 }

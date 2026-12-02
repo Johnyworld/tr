@@ -229,8 +229,13 @@ const requestTool = defineTool({
     }
 
     if (input.action === "accept" || input.action === "decline") {
-      const p = offeredQuests(state).find((x) => x.id === input.request_id);
-      if (!p) return { ok: false, error: `답할 수 있는 의뢰가 아니다: ${input.request_id ?? "(없음)"} (내놓은 의뢰: ${offeredQuests(state).map((x) => x.id).join(", ") || "없음"}. 인물이 먼저 꺼낸 부탁은 promise accept)` };
+      // 비우면 내놓은 의뢰가 하나일 때 그것으로 (PT47·48: id를 빠뜨리면 "(없음)"만 돌아왔다)
+      const offered = offeredQuests(state);
+      const p = input.request_id ? offered.find((x) => x.id === input.request_id) : offered.length === 1 ? offered[0] : undefined;
+      if (!p) {
+        const list = offered.map((x) => x.id).join(", ") || "없음";
+        return { ok: false, error: input.request_id ? `답할 수 있는 의뢰가 아니다: ${input.request_id} (내놓은 의뢰: ${list}. 인물이 먼저 꺼낸 부탁은 promise accept)` : `어느 의뢰에 답하는지 request_id를 넣는다 (내놓은 의뢰: ${list}. 인물이 먼저 꺼낸 부탁은 promise accept)` };
+      }
       const bad = giverProblem(state, content, p.to);
       if (bad) return { ok: false, error: `의뢰인이 장면에 있어야 한다: ${bad}` };
       const who = playerCalls(state, content, p.to);

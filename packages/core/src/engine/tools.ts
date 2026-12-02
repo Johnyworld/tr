@@ -280,6 +280,15 @@ const npcPresence = defineTool({
         const off = fixedPlaceAway(state, content, character.id);
         if (off) return { ok: false, error: `${josa(name, "은/는")} 여기 없다. ${off.zone !== state.playerZone ? "다른 구역에 있다." : off.known && off.place ? `${off.place.name}(${off.place.id})에 있다: place_to로 찾아간다.` : "이 구역의 다른 곳에 있다: 그 자리로 가야 만난다."}` };
       }
+      // 다른 구역에 있는 사람은 부르지 못한다 (12-375, PT48 e·f·j: 의무실 사람이 길 위로 와서 치료까지 했고, 갇힌 포로가 불려 왔다).
+      // 동행·이야기 배역·갇힌 사람(위에서 구역을 본다)은 빼고. 같은 구역의 다른 장소는 아래에서 알리기만 한다
+      {
+        const homeZone = npc ? zoneOf(state, content, character.id) : null;
+        const cast = Object.values(state.activeStorylet?.cast ?? {}).includes(character.id);
+        if (homeZone && state.playerZone && homeZone !== state.playerZone && !state.companions.includes(character.id) && !cast && !heldOf(character)) {
+          return { ok: false, error: `${josa(name, "은/는")} 지금 ${content.locations[homeZone]?.name ?? homeZone}에 있어 이 장면에 들일 수 없다 (시간은 흐르지 않았다). 만나려면 그 구역으로 간다. 그 사람이 이리로 오는 일은 이야기로만 생긴다.` };
+        }
+      }
       enterScene(ctx, character.id);
       // 기다리던 구역에서 남겨 둔 동행을 들이면 다시 곁에 선다 (PT14 떠돌이: 들였는데도 기다림이 그대로라 구역을 옮기자 개를 잃었다)
       if (state.bonds?.[character.id]?.apart) store.append({ type: "companion_rejoined", characterId: character.id });

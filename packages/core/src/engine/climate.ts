@@ -426,7 +426,8 @@ export function wetDegrees(c: NonNullable<ReturnType<typeof climateOf>>, before:
 
 /** 분을 "N시간 M분"으로 (PT15 섬: 1시간 25분 남았는데 "2시간", 지붕 아래 쪽만 줄어든 것처럼 보였다) */
 function hoursText(minutes: number): string {
-  const m = Math.max(1, Math.round(minutes / 5) * 5);
+  // 5분 아래로는 적지 않는다: "1분 더"인데 젖음 감점이 그대로라 어긋나 보였다 (PT48 i)
+  const m = Math.max(5, Math.round(minutes / 5) * 5);
   const h = Math.floor(m / 60);
   return h && m % 60 ? `${h}시간 ${m % 60}분` : h ? `${h}시간` : `${m}분`;
 }
@@ -445,6 +446,8 @@ function wetNote(content: Content, state: GameState): string {
   if (!wet || left <= 0) return "";
   // 불 곁이면 체감에서 빼고 마르는 중이라고 (플레이 테스트 12: 체감 합에 젖은 옷이 빠졌는데 이 줄은 -10°라고 했다)
   const byFire = fireLitHere(state);
+  // 비가 들이치는 바깥 불 곁은 마르지 않는다 (12-375, PT48 i: 비 오는 날 불 곁에서 "2시간 더"가 8시간 그대로였다)
+  if (byFire && rainingOnMe(content, state)) return `. 옷이 젖어 있다 (불 곁이라 체감에는 들지 않지만 비가 들이쳐 마르지 않는다. 지붕 아래 불 곁이면 ${hoursText(left)})`;
   if (byFire) return `. 옷이 젖어 있다 (불 곁이라 체감에는 들지 않고 마르는 중: ${hoursText(left)} 더)`;
   const f = feelsLike(content, state, "rest");
   const d = f?.parts.find((p) => p.startsWith("젖은 옷"))?.replace("젖은 옷 ", "") ?? "";

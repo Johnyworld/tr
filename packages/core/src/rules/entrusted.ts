@@ -9,7 +9,7 @@
  * (플레이 테스트 13: 빌린 탄이 치료 값으로 나갔고, 배달 물병이 내 물병과 섞였고, 받아 온 대금이 현장에서 오가지 않았다).
  * loans·cargo는 이 모듈로만 읽는다 (rules/guards.test.ts).
  */
-import type { GameState } from "../game/state.ts";
+import type { GameEvent, GameState } from "../game/state.ts";
 
 type Items = Record<string, number>;
 
@@ -47,4 +47,20 @@ export function entrusted(state: GameState): Items {
 export function ownCount(state: GameState, holderId: string, item: string): number {
   const have = state.characters[holderId]?.inventory[item] ?? 0;
   return holderId === state.playerId ? Math.max(0, have - (entrusted(state)[item] ?? 0)) : have;
+}
+
+/**
+ * 그 무리에게서 나온 물건 가운데 아직 지닌 것 (12-375, PT47·48): 무리가 채비로 준 것(item_granted.from)과 그 무리 거점에서 뒤져 챙긴 것.
+ * 그 무리의 임무·의뢰에 "구해 온 것"으로 건네지 못한다. 쓰거나 건넨 것은 이것부터 나간 것으로 본다 (단순하게, 너그럽게)
+ */
+export function fromFactionHeld(events: readonly GameEvent[], holder: string, itemId: string, factionId: string | null | undefined): number {
+  if (!factionId) return 0;
+  let left = 0;
+  for (const e of events) {
+    if (e.type === "item_granted" && e.to === holder && e.itemId === itemId && e.from === factionId) left += e.quantity;
+    else if (left > 0 && e.type === "item_consumed" && e.holder === holder && e.itemId === itemId) left = Math.max(0, left - e.quantity);
+    else if (left > 0 && e.type === "item_transferred" && e.from === holder && e.itemId === itemId) left = Math.max(0, left - e.quantity);
+    else if (left > 0 && e.type === "item_stashed" && e.characterId === holder && e.itemId === itemId && e.direction === "put") left = Math.max(0, left - e.quantity);
+  }
+  return left;
 }

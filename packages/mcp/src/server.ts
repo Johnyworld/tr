@@ -632,9 +632,12 @@ export function createMcpServer(
     "fast_forward",
     {
       description: "지정한 시간대가 될 때까지 기다린다 (빨리감기). 도중에 무슨 일이 생기면 멈추고 돌려준다.",
-      inputSchema: z.strictObject({ until: timeSegmentSchema }),
+      inputSchema: z.strictObject({
+        until: timeSegmentSchema,
+        ignore_story: z.boolean().optional().describe("열린 이야기를 플레이어가 두고 기다리기로 했으면 true"),
+      }),
     },
-    (args) => withWorld((w) => fromOutcome(w.fastForward(args.until), sceneAfter(w))),
+    (args) => withWorld((w) => fromOutcome(w.fastForward(args.until, args.ignore_story ?? false), sceneAfter(w))),
   );
 
 
@@ -682,7 +685,7 @@ export function createMcpServer(
     {
       description:
         "장면이 끝나면 장면 요약을 남긴다 (장소가 바뀌거나 시간이 크게 흐르거나 일이 매듭지어질 때. 엔진이 때가 됐다고 알리기도 한다). 다른 세션의 GM은 이 요약을 줄거리로 처음부터 읽는다 (그때 장면에 있던 사람·구역은 엔진이 붙인다). " +
-        "200자, 두 문장 안: 누구와 무엇을 했는지(고유명사), 맺은 약속과 조건, 다음에 하기로 한 일만. 시각·날씨·몸 상태·기술 점수·남은 임무는 엔진이 알므로 쓰지 않는다 (넘으면 거절된다). " +
+        "200자 안: 누구와 무엇을 했는지(고유명사), 맺은 약속과 조건, 다음에 하기로 한 일만. 시각·날씨·몸 상태·기술 점수·남은 임무는 엔진이 알므로 쓰지 않는다 (넘으면 거절된다). " +
         "상태 화면 일지에 쌓인다. 평서체(~했다)로 쓴다 (존댓말 아님).",
       inputSchema: z.strictObject({
         text: z.string().min(1).max(2000),
@@ -691,11 +694,7 @@ export function createMcpServer(
     },
     (args) =>
       withWorld((w) => {
-        if ((args.kind ?? "scene") === "turn") {
-          w.recordSummary("turn", args.text);
-          return text("요약을 남겼다.");
-        }
-        const result = w.recordSceneSummary(args.text);
+        const result = w.recordSceneSummary(args.text, args.kind ?? "scene");
         return result.ok ? text("요약을 남겼다.") : text(result.error, true);
       }),
   );

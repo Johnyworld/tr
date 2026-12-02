@@ -74,7 +74,12 @@
   briefing: 물 네 통을 지고 하얀매의 진료소에 가서 약과 바꿔 온다. 하얀매는 값을 먼저 부르지 않는다. 우리가 먼저 부르면 진다.
   giver_rank: squad_leader
   deadline_hours: 14
+  # 짐을 지고 가서 넘기고 약을 받아 온다 (12-375, PT48 e: 짐도 약도 없이 교섭 판정 하나로 완수됐다)
+  carries: { water_bottle: 4 }
+  collects: { medkit: 1 }
   requirements:
+    - deliver: water_bottle
+      quantity: 4
     - check: persuade
       min_outcome: success
 

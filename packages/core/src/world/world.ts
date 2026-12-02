@@ -15,6 +15,8 @@ import type { GameState } from "../game/state.ts";
 import { gameOptionsPatchSchema, setGameOptions } from "../engine/storyletTools.ts";
 import type { GameRepository } from "../persistence/repository.ts";
 import { formatTime } from "../rules/time.ts";
+import { playerCalls } from "../game/acquaintance.ts";
+import { maskUnknownNames } from "../engine/storyletTools.ts";
 import { describePlayerSections, type SceneSection } from "../engine/context.ts";
 import { GEAR_SLOTS, equippedItem } from "../engine/gear.ts";
 import type { PlayMode, TranscriptEntry, TurnSummary } from "../engine/log.ts";
@@ -48,7 +50,7 @@ export const RECAP_TURNS = 5;
  * 12-372: 장면 요약은 드물고 짧아(213턴에 6개, 800자) 처음부터 다 싣는다. 이 수는 길어진 판의 상한일 뿐이다
  */
 export const RECAP_SCENES = 20;
-/** 장면 요약 한 개의 글자 상한 (12-373: 촘촘하면서 짧게. 두 문장 안) */
+/** 장면 요약 한 개의 글자 상한 (12-373: 촘촘하면서 짧게). 문장 수는 세지 않는다 (12-375: "두 문장"은 안내만 하고 검사하지 않아 뺐다) */
 export const SCENE_SUMMARY_MAX = 200;
 /** 마지막 장면 요약 뒤로 턴 요약이 이만큼 쌓이면 장면 요약을 남기라고 알린다 (12-373) */
 export const SCENE_NUDGE_TURNS = 12;
@@ -240,7 +242,8 @@ export class GameWorld {
     const screen = this.#fromScreen;
     // 화면에서 한 일은 이 tool이 바꾸기 전에 셈한다 (GM이 한 일이 섞이지 않게)
     const screenNote = screen ? "" : this.#takeScreenNote();
-    const before = { turn: this.state().turn, time: this.state().time };
+    // 턴 요약의 꼬리표는 행동 *전*의 장면 사람으로 (PT47·48: 행동으로 막 들어온 사람에게 앞 일이 붙었다)
+    const before = { turn: this.state().turn, time: this.state().time, people: [...this.state().scene.present] };
     const seenBefore = visibleOf(this.state(), this.content);
     const tracked = this.#tracked(() => executeTool(name, input, this.ctx()));
     let outcome = tracked.value;
@@ -306,46 +309,63 @@ export class GameWorld {
   /**
    * GM이 남기는 장면 요약 (record_turn_summary). 촘촘하면서 짧게: SCENE_SUMMARY_MAX를 넘으면 받지 않고 줄여 달라고 돌려보낸다 (12-373)
    */
-  recordSceneSummary(text: string): { ok: true } | { ok: false; error: string } {
+  recordSceneSummary(text: string, kind: TurnSummary["kind"] = "scene"): { ok: true } | { ok: false; error: string } {
     const trimmed = text.trim().replace(/\s+/g, " ");
     if (!trimmed) return { ok: false, error: "요약이 비었다." };
+    // 턴 요약으로 남겨도 같은 상한 (PT48 i: kind "turn"은 280자도 받았다)
     if (trimmed.length > SCENE_SUMMARY_MAX) {
       return {
         ok: false,
-        error: `장면 요약이 ${trimmed.length}자라 남기지 않았다. ${SCENE_SUMMARY_MAX}자, 두 문장 안으로 줄여 다시 남긴다: 누구와 무엇을 했는지, 맺은 약속과 조건, 다음에 하기로 한 일만. 시각·날씨·몸 상태·기술 점수·남은 임무는 엔진이 알므로 쓰지 않는다.`,
+        error: `${kind === "scene" ? "장면 " : ""}요약이 ${trimmed.length}자라 남기지 않았다. ${SCENE_SUMMARY_MAX}자 안으로 줄여 다시 남긴다: 누구와 무엇을 했는지, 맺은 약속과 조건, 다음에 하기로 한 일만. 시각·날씨·몸 상태·기술 점수·남은 임무는 엔진이 알므로 쓰지 않는다.`,
       };
     }
-    this.recordSummary("scene", trimmed);
+    this.recordSummary(kind, trimmed);
     return { ok: true };
   }
 
-  /** 마지막 장면 요약을 기준으로 한 번 알렸는지 (세션 안에서만 기억한다. 다시 열면 다시 알려도 된다) */
-  #sceneNudge: { sceneCount: number; at: number } | null = null;
+  /**
+   * 마지막 장면 요약 뒤로 센 것 (세션 안에서만 기억한다. 다시 열면 처음부터 센다).
+   * 턴 요약 수가 아니라 take_action 수로 센다 (PT48: 턴 요약을 안 쓰는 판에는 알림이 오지 않았다).
+   * zone은 세기 시작한 구역, 알린 뒤에는 알린 때의 구역 (PT47·48: 같은 구역 안에서 "구역이 바뀌었다"가 되풀이됐다)
+   */
+  #sceneNudge: { sceneCount: number; calls: number; zone: string | null; saidAt: number | null } | null = null;
 
-  /** 장면 요약을 남길 때인지: 마지막 장면 요약 뒤로 턴 요약이 많이 쌓였거나 구역이 바뀌었으면 한 줄 */
+  /** 장면 요약을 남길 때인지: 마지막 장면 요약 뒤로 턴이 많이 쌓였거나 구역이 바뀌었으면 한 줄. 한 번 알린 뒤에는 SCENE_NUDGE_AGAIN 턴 간격 */
   #sceneSummaryNudge(): string | null {
-    const all = this.summaries();
-    const sceneCount = all.filter((s) => s.kind === "scene").length;
-    let last = -1;
-    for (let i = all.length - 1; i >= 0; i--) {
-      if (all[i]!.kind === "scene") {
-        last = i;
-        break;
-      }
-    }
-    const since = all.slice(last + 1).filter((s) => s.kind === "turn");
-    const startZone = since[0]?.zone;
-    const zoneChanged = since.length >= SCENE_NUDGE_ZONE_TURNS && !!startZone && startZone !== this.state().playerZone;
-    if (since.length < SCENE_NUDGE_TURNS && !zoneChanged) return null;
-    const prev = this.#sceneNudge?.sceneCount === sceneCount ? this.#sceneNudge : null;
-    if (prev && since.length < prev.at + SCENE_NUDGE_AGAIN) return null;
-    this.#sceneNudge = { sceneCount, at: since.length };
-    const why = zoneChanged && since.length < SCENE_NUDGE_TURNS ? "구역이 바뀌었다" : `마지막 장면 요약 뒤로 턴이 ${since.length}개 쌓였다`;
-    return `(장면 요약: ${why}. 지금 장면이 매듭지어졌으면 서술을 마친 뒤 record_turn_summary로 ${SCENE_SUMMARY_MAX}자, 두 문장 안에 남긴다. 누구와 무엇을 했는지, 약속과 조건, 다음에 할 일만)`;
+    const sceneCount = this.summaries({ kind: "scene" }).length;
+    const zone = this.state().playerZone ?? null;
+    if (this.#sceneNudge?.sceneCount !== sceneCount) this.#sceneNudge = { sceneCount, calls: 0, zone, saidAt: null };
+    const n = this.#sceneNudge;
+    n.calls++;
+    const zoneChanged = n.calls >= SCENE_NUDGE_ZONE_TURNS && !!n.zone && n.zone !== zone;
+    if (n.calls < SCENE_NUDGE_TURNS && !zoneChanged) return null;
+    if (n.saidAt !== null && n.calls < n.saidAt + SCENE_NUDGE_AGAIN) return null;
+    n.saidAt = n.calls;
+    n.zone = zone;
+    const why = zoneChanged ? "구역이 바뀌었다" : `마지막 장면 요약 뒤로 턴이 ${n.calls}개 쌓였다`;
+    return `(장면 요약: ${why}. 지금 장면이 매듭지어졌으면 서술을 마친 뒤 record_turn_summary로 ${SCENE_SUMMARY_MAX}자 안에 남긴다. 누구와 무엇을 했는지, 약속과 조건, 다음에 할 일만)`;
   }
 
-  recordSummary(kind: TurnSummary["kind"], text: string, at?: { turn: number; time: number }): void {
+  /**
+   * 요약을 남긴다. 꼬리표(12-371): 턴 요약은 행동 전 장면 사람(at.people)에, 행동 뒤 장면에 있고 요약에 이름이 나오는 사람을 더한다.
+   * 장면 요약은 지금 장면 사람에, 마지막 장면 요약 뒤 턴 요약들의 꼬리표를 더한다 (PT47: 여러 장면을 줄일 때 함께한 사람이 빠졌다)
+   */
+  recordSummary(kind: TurnSummary["kind"], raw: string, at?: { turn: number; time: number; people?: readonly string[] }): void {
     const state = this.state();
+    // 주인공이 이름을 모르는 사람은 호칭으로 남긴다 (12-375, PT48 a: GM 지침에서 본 "최선희"가 일지에 남았다)
+    const text = maskUnknownNames(state, this.content, raw.trim());
+    const people = new Set<string>(at?.people ?? state.scene.present);
+    if (at?.people) {
+      for (const id of state.scene.present) {
+        if (people.has(id) || !state.characters[id]) continue;
+        const names = [state.characters[id]!.name, playerCalls(state, this.content, id)].filter((n) => n.length >= 2);
+        if (names.some((n) => text.includes(n))) people.add(id);
+      }
+    }
+    if (kind === "scene") {
+      const all = this.summaries();
+      for (let i = all.length - 1; i >= 0 && all[i]!.kind !== "scene"; i--) for (const id of all[i]!.people ?? []) people.add(id);
+    }
     this.#repo.appendSummary({
       kind,
       text: text.trim(),
@@ -354,7 +374,7 @@ export class GameWorld {
       mode: this.mode,
       characterId: state.playerId,
       // 함께 겪은 일 (12-371): 그때 장면에 있던 사람과 구역을 꼬리표로
-      people: [...state.scene.present],
+      people: [...people],
       zone: state.playerZone,
     });
     this.#syncMemory();
@@ -622,8 +642,10 @@ ${this.sceneForGm()}` };
   }
 
   /** 빨리감기: 지정한 시간대가 될 때까지 기다린다 (끼어들기가 생기면 멈춤). take_action과 같은 경로다 */
-  fastForward(until: TimeSegment): ReturnType<GameWorld["executeTool"]> {
+  fastForward(until: TimeSegment, ignoreStory = false): ReturnType<GameWorld["executeTool"]> {
     return this.executeTool("take_action", {
+      // 열린 이야기를 두고 기다린다 (PT47·48: 거절 문구가 권하는 ignore_story를 fast_forward에 넣을 수 없었다)
+      ...(ignoreStory ? { ignore_story: true } : {}),
       intent: "기다린다",
       check: null,
       activity: { kind: "wait", until },

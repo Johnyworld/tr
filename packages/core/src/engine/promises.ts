@@ -1,3 +1,4 @@
+import { fromFactionHeld } from "../rules/entrusted.ts";
 import { talkProblem } from "../rules/company.ts";
 import { heldOf } from "../rules/held.ts";
 import { z } from "zod";
@@ -174,10 +175,12 @@ export function handOver(ctx: ToolContext, p: PromiseRecord): string[] | string 
     const worn = (["weapon", "body", "head", "arms", "outer"] as const).filter((s) => equippedItem(me, s) === p.item!.id).length;
     // 이미 나눠 건넨 만큼은 빼고 (12-292, PT24 튜토리얼: 하나씩 건넨 통조림을 세지 않았다)
     const need = p.item.quantity - questDelivered(p);
-    const have = Math.max(0, (me.inventory[p.item.id] ?? 0) - worn);
+    // 의뢰인 무리 몫(채비, 그 거점에서 뒤져 챙긴 것)은 구해 온 것이 아니다 (12-375, PT48 b: 의회 곳간 생선으로 의회 의뢰를 해냈다)
+    const theirs = questOf(p) ? fromFactionHeld(store.events(), me.id, p.item.id, store.getState().characters[p.to]?.factionId) : 0;
+    const have = Math.max(0, (me.inventory[p.item.id] ?? 0) - worn - theirs);
     if (have < need) {
       // 모자란 수만큼 "더" (PT27 섬: 하나 모자란데 "2개 더 (지금 1개)")
-      return `${josa(content.items[p.item.id]?.name ?? p.item.id, "이/가")} ${need - have}개 더 있어야 한다 (지금 ${have}개${questDelivered(p) ? `, 이미 ${questDelivered(p)}개 건넸다` : ""}, 걸친 것은 먼저 벗는다).${sourcesNote(content, p.item)}`;
+      return `${josa(content.items[p.item.id]?.name ?? p.item.id, "이/가")} ${need - have}개 더 있어야 한다 (지금 ${have}개${questDelivered(p) ? `, 이미 ${questDelivered(p)}개 건넸다` : ""}, 걸친 것은 먼저 벗는다${theirs ? `. ${theirs}개는 그 무리 몫에서 나온 것이라 구해 온 것으로 치지 않는다` : ""}).${sourcesNote(content, p.item)}`;
     }
     if (need > 0) store.append({ type: "item_transferred", from: me.id, to: p.to, itemId: p.item.id, quantity: need });
   }

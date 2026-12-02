@@ -40,7 +40,7 @@ import { runNaturalRecovery, sleepHealBlocker, healFromSleep, runNpcRecovery, ru
 import { ownCount } from "../rules/entrusted.ts";
 import { onOwnLand, ownedBy } from "../rules/home.ts";
 import { resist } from "../rules/damage.ts";
-import { heldCount } from "../rules/bags.ts";
+import { heldCount, takeOut } from "../rules/bags.ts";
 
 /**
  * 몸 상태 (기획서 4.4, 4.5): 부상 회복, 소모품, 허기, 감염. 수치는 시나리오(recovery, consumables, body)에서 온다.
@@ -577,16 +577,21 @@ export function refillWater(ctx: ToolContext): WaterResult {
   const dirtyRefill = w.source.kind === "spring" && w.rules.dirty && !fireHere(state) ? w.rules.dirty.refill : {};
   for (const [empty, clean] of Object.entries(w.rules.refill)) {
     const full = dirtyRefill[empty] ?? clean;
-    const n = Math.min(left, ctx.store.getState().characters[me.id]!.inventory[empty] ?? 0);
+    // 가방 속 빈 그릇도 꺼내 채우고 다시 넣는다 (12-375, PT48 e: 가방 속 빈 물병을 refill이 못 봤다)
+    const want = Math.min(left, heldCount(ctx.store.getState(), me.id, empty));
+    if (want <= 0) continue;
+    const out = takeOut(ctx, me.id, empty, want, full);
+    const n = Math.min(want, ctx.store.getState().characters[me.id]!.inventory[empty] ?? 0);
     if (n <= 0) continue;
     left -= n;
+    lines.push(...out.lines);
     ctx.store.append({ type: "item_consumed", holder: me.id, itemId: empty, quantity: n });
     ctx.store.append({ type: "item_granted", to: me.id, itemId: full, quantity: n });
-    lines.push(`${ctx.content.items[empty]?.name ?? empty} ${n}개를 채웠다.`);
+    lines.push(`${ctx.content.items[empty]?.name ?? empty} ${n}개를 채웠다.`, ...out.restore());
   }
   // 마시기와 함께 오면 앞에서 마신 것과 어긋나지 않게 (플레이 테스트 12: "물 보급" 다음 줄에 "목도 마르지 않다")
   // 차 있는 물병은 거절이 아니라 한 줄로 (플레이 테스트 13: 마시기까지 함께 막혔다)
-  const fullOne = Object.values(w.rules.refill).find((full) => (ctx.store.getState().characters[me.id]!.inventory[full] ?? 0) > 0);
+  const fullOne = Object.values(w.rules.refill).find((full) => heldCount(ctx.store.getState(), me.id, full) > 0);
   if (!lines.some((l) => l.includes("채웠다")) && fullOne) lines.push(`${josa(ctx.content.items[fullOne]?.name ?? fullOne, "은/는")} 이미 차 있다.`);
   if (!lines.length) return { ok: false, error: "채울 빈 그릇이 없다." };
   if (limited && lines.some((l) => l.includes("채웠다"))) lines.push("물이 모자라 보급 담당이 하나만 채워 줬다.");

@@ -60,7 +60,12 @@ export function nameSwapsFor(content: Content, playerName: string): NameSwaps {
 
 /** 바꾼 이름을 콘텐츠의 모든 글에 반영한다 (인물 카드·다른 인물의 카드·이야기·시작 장면·안내). 원래 이름 전체가 나오는 곳만 바꾼다 */
 export function renameContent<T extends Content>(content: T, swaps: NameSwaps): T {
-  const list = Object.values(swaps);
+  // 성을 뺀 이름만 쓴 글("딸 해솔")도 바꾼다 (12-375, PT48 b: 이름을 바꾼 인물이 다른 인물 카드에 옛 이름으로 남았다). 성 붙은 이름을 먼저
+  const surnames = content.scenario.names?.surnames ?? [];
+  const given = Object.values(swaps)
+    .map((s) => ({ from: givenOf(s.from, surnames), to: givenOf(s.to, surnames) }))
+    .filter((s) => s.from.length >= 2 && s.from !== s.to);
+  const list = [...Object.values(swaps), ...given];
   if (!list.length) return content;
   const swapText = (text: string) => list.reduce((t, s) => t.split(s.from).join(s.to), text);
   const walk = (v: unknown): unknown =>

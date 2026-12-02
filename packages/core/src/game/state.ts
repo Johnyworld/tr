@@ -61,7 +61,8 @@ import { startingSkills } from "./creation.ts";
 // 130: 필수품 (공통 규칙 25, 12-357). traps.item, trap_set.item
 // 131: 가방 (공통 규칙 26, 12-358). bags, bagSeq, equipped.back, 이벤트 bag_packed·item_transferred.bagId·item_stashed.bagId·item_equipped.bagId
 // 133: 함께 걷던 사람 (12-368). walkingWith. 기한이 지나도 남는 임무 (12-369): mission_reported.disobedience, 이벤트 walkers_released
-export const SAVE_SCHEMA_VERSION = 133;
+// 134: PT47·48 고침 (12-375). item_granted.from
+export const SAVE_SCHEMA_VERSION = 134;
 
 /** 계획 목표가 바뀌면 그 목표에 쌓인 공(credits)을 비운다: 다른 목표의 "덕분에"로 옮겨 붙지 않게 (PT37 약탈조원) */
 function retarget(clock: { target: string; credits?: unknown }, target: string): void {
@@ -1386,7 +1387,8 @@ export function createGameSchemas(s: Scenario) {
     z.strictObject({ type: z.literal("skill_learned"), characterId: z.string(), skill: z.string(), from: z.number().int(), to: z.number().int(), cost: z.number().int().min(1).default(1) }),
     /** 가르침 (4.2.1): 전문 기술을 배우는 시간을 채웠다. 다 채우면 skill_trained가 따른다 */
     z.strictObject({ type: z.literal("skill_lesson"), characterId: z.string(), skill: z.string(), teacherId: z.string(), hours: z.number().int().positive() }),
-    z.strictObject({ type: z.literal("item_granted"), to: z.string(), itemId: z.string(), quantity: z.number().int().positive() }),
+    // from: 그 무리 몫에서 나온 것 (채비·거점에서 뒤져 챙김). 그 무리의 임무·의뢰에 구해 온 것으로 건네지 못한다 (12-375)
+    z.strictObject({ type: z.literal("item_granted"), to: z.string(), itemId: z.string(), quantity: z.number().int().positive(), from: z.string().optional() }),
     z.strictObject({ type: z.literal("clock_adjusted"), clockId: z.string(), delta: z.number().int() }),
     z.strictObject({ type: z.literal("faction_morale_changed"), factionId: z.string(), delta: z.number().int() }),
     z.strictObject({ type: z.literal("preparation_set"), zone: z.string(), preparation: z.string() }),

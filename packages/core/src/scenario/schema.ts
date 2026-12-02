@@ -420,6 +420,8 @@ export const scenarioFileSchema = z
            * 남의 무리 거점은 빼고(담 안 구조는 모른다), 없으면 0 (사는 구역만)
            */
           knows_range: z.number().int().min(0).max(3).optional(),
+          /** 계급마다 길을 아는 넓이 (12-380, 사용자 결정: 수색대 분대장 이상은 3칸). 있으면 knows_range 대신 */
+          knows_range_by_rank: z.record(id, z.number().int().min(0).max(3)).optional(),
           /**
            * 성인 직업 (공통 규칙 21 보여 주기, 12-297): 성인 옵션이 꺼져 있으면 cover(겉 직업)로 보인다. 사람만 맡고(성인),
            * 주인공이 고를 수 없다. 사람은 숨기지도 직업을 바꾸지도 않는다

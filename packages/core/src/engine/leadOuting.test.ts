@@ -1,0 +1,230 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { createSeededRng } from "../rng.ts";
+import { neighbors } from "../sim/war.ts";
+import { loadRealContent } from "../testing.ts";
+import { WorldManager } from "../world/manager.ts";
+import { leaderOf } from "../rules/company.ts";
+import { inZone, knowsPlace, knowsZone, npcKnownZones, npcKnowsPlace, placesIn, roadTo, currentPlace } from "../rules/place.ts";
+import { describePlayerState } from "./context.ts";
+import { runCompanions } from "./companionTools.ts";
+
+/**
+ * 청해서 붙는 동행과 이끄는 사람 (12-380, 유소진 판: 수색 분대장에게 따라가겠다고 했는데 셋만 나갔고,
+ * 분대장은 구시가를 모른다고 했고, 갈 곳을 주인공에게 정하라고 했다)
+ */
+const content = loadRealContent();
+const choice = { name: "서진", gender: "female" as const, abilities: null, portrait: null, traits: [] };
+const ROLE = "role_a_grunt";
+const LEADER = content.roles[ROLE]!.commander!; // 강태호 (분대장, 수색대원)
+
+function world() {
+  const m = new WorldManager({ savesDir: mkdtempSync(join(tmpdir(), "trpg-lead-")), content, rngFactory: () => createSeededRng(7) });
+  return m.create("mcp", ROLE, choice);
+}
+type W = ReturnType<typeof world>;
+
+const act = (input: Record<string, unknown> = {}) => ({
+  intent: "간다", check: null, activity: null, deed: null, target: null, narration_summary: null, for_mission: false, ignore_story: true, ...input,
+});
+const text = (r: unknown) => JSON.stringify(r);
+const wait = (w: W, minutes: number) => {
+  const now = w.state().time;
+  w.ctx().store.append({ type: "time_advanced", activity: "brief", from: now, to: now + minutes });
+};
+
+/** 거점에서 장면에 들인 분대장과 그 밑의 분대원 둘 */
+function withLeader(w: W, opts: Record<string, unknown> = {}) {
+  const mates = content.roles[ROLE]!.squad_mates!.filter((id) => inZone(w.state(), content, id)).slice(0, 2);
+  expect(mates.length).toBeGreaterThan(0);
+  for (const id of [LEADER, ...mates]) w.executeTool("npc_presence", { npc_id: id, action: "enter" });
+  const r = w.executeTool("pair_up", { target: LEADER, accept: true, why: "약 구하러 수색에 데려간다", squad: mates, ...opts });
+  return { r, mates };
+}
+
+/** 거점에서 바깥 구역으로 나선다 */
+function leave(w: W) {
+  const out = neighbors(content, w.state().playerZone!).find((z) => content.locations[z]?.kind === "zone")!;
+  return w.executeTool("take_action", act({ move_to: out }));
+}
+
+const zoneIds = (w: W) => new Set(Object.keys(content.locations));
+
+describe("청해서 붙는 동행 (12-380)", () => {
+  it("상관(분대장)도 받아들이면 동행이 되고, 데려온 분대원도 함께 붙는다", () => {
+    const w = world();
+    const { r, mates } = withLeader(w);
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    for (const id of [LEADER, ...mates]) {
+      expect(w.state().companions).toContain(id);
+      expect(w.state().bonds[id]).toMatchObject({ kind: "buddy", why: "약 구하러 수색에 데려간다", awaitDepart: true });
+    }
+    // 거점에서 붙었으니 바로 끝나지 않는다
+    runCompanions(w.ctx());
+    expect(w.state().companions).toContain(LEADER);
+    // 나섰다가 거점에 돌아오면 자기 자리로
+    const base = w.state().playerZone!;
+    expect(leave(w).ok).toBe(true);
+    expect(w.state().bonds[LEADER]?.awaitDepart).toBeUndefined();
+    w.ctx().store.append({ type: "zone_moved", from: w.state().playerZone, to: base });
+    runCompanions(w.ctx());
+    expect(w.state().companions).not.toContain(LEADER);
+  });
+
+  it("왜 같이 가는지가 없으면 짝 제안으로 보고 거절한다. 데려오는 사람은 이끄는 사람보다 계급이 낮아야 하고 셋까지", () => {
+    const w = world();
+    w.executeTool("npc_presence", { npc_id: LEADER, action: "enter" });
+    expect(w.executeTool("pair_up", { target: LEADER, accept: true }).ok).toBe(false);
+    const mates = content.roles[ROLE]!.squad_mates!;
+    const me = w.state().playerId;
+    // 주인공을 데려오는 사람으로 넣을 수는 없다 (같은 계급인 동료가 이끄는 사람이면 그 밑이 아니다)
+    for (const id of mates) w.executeTool("npc_presence", { npc_id: id, action: "enter" });
+    const sameRank = w.executeTool("pair_up", { target: mates[0]!, accept: true, why: "같이 간다", squad: [mates[1]!] });
+    expect(sameRank.ok).toBe(false);
+    expect(text(sameRank)).toContain("계급이 낮은");
+    const four = w.executeTool("pair_up", { target: LEADER, accept: true, why: "같이 간다", squad: [...mates, me] });
+    expect(four.ok).toBe(false);
+  });
+
+  it("무리 밖 사람이면 언제까지인지 정해야 한다", () => {
+    const w = world();
+    const me = w.state().characters[w.state().playerId]!;
+    const stranger = Object.values(w.state().characters).find((c) => content.npcs[c.id] && c.factionId && c.factionId !== me.factionId && !c.dead);
+    if (!stranger) return;
+    // 같은 장면으로 바로 넣는다 (다른 구역 사람이라 npc_presence로는 못 부른다)
+    w.ctx().store.append({ type: "npc_entered", npcId: stranger.id });
+    const r = w.executeTool("pair_up", { target: stranger.id, accept: true, why: "길을 안내받는다" });
+    expect(r.ok).toBe(false);
+    expect(text(r)).toContain("until_zone");
+  });
+});
+
+describe("이끄는 사람 (12-380)", () => {
+  it("계급이 높은 동행이 이끌고, 주인공이 넘겨받을 수 있고, 이끄는 사람이 떠나면 다시 정해진다", () => {
+    const w = world();
+    expect(leaderOf(w.state(), content).id).toBe(w.state().playerId);
+    withLeader(w);
+    expect(leaderOf(w.state(), content)).toMatchObject({ id: LEADER, why: "계급이 높다" });
+    const status = describePlayerState(w.state(), content);
+    expect(status).toContain("이끄는 사람:");
+    expect(status).toContain("아는 바깥 구역");
+
+    const take = w.executeTool("lead", { leader: "player", why: "주인공이 앞장서겠다고 했다" });
+    expect(take.ok, take.ok ? "" : take.error).toBe(true);
+    expect(leaderOf(w.state(), content).id).toBe(w.state().playerId);
+    // 이끌 수 없는 사람은 거절
+    expect(w.executeTool("lead", { leader: "nobody", why: "x" }).ok).toBe(false);
+    // 되돌려 주면 다시 분대장
+    expect(w.executeTool("lead", { leader: LEADER, why: "길을 아는 사람" }).ok).toBe(true);
+    w.ctx().store.append({ type: "companion_left", characterId: LEADER, reason: "test" });
+    expect(w.state().lead).toBeNull();
+    expect(leaderOf(w.state(), content).id).toBe(w.state().playerId);
+  });
+
+  it("같은 계급이면 GM이 leads로 이끄는 사람을 정한다", () => {
+    const w = world();
+    const mate = content.roles[ROLE]!.squad_mates![0]!;
+    w.executeTool("npc_presence", { npc_id: mate, action: "enter" });
+    expect(w.executeTool("pair_up", { target: mate, accept: true, why: "같이 간다" }).ok).toBe(true);
+    expect(leaderOf(w.state(), content).id).toBe(w.state().playerId);
+    const w2 = world();
+    w2.executeTool("npc_presence", { npc_id: mate, action: "enter" });
+    expect(w2.executeTool("pair_up", { target: mate, accept: true, why: "같이 간다", leads: "밖에 나간 지 오래된 고참" }).ok).toBe(true);
+    expect(leaderOf(w2.state(), content)).toMatchObject({ id: mate, why: "밖에 나간 지 오래된 고참" });
+  });
+
+  it("주인공이 처음 가는 구역도 이끄는 사람이 알면 move_to 한 번에 간다", () => {
+    const w = world();
+    withLeader(w);
+    expect(leave(w).ok).toBe(true);
+    const known = new Set(npcKnownZones(w.state(), content, LEADER));
+    const here = w.state().playerZone!;
+    const at = currentPlace(w.state(), content);
+    const next = neighbors(content, here).find((z) => zoneIds(w).has(z) && known.has(z) && !knowsZone(w.state(), content, z) && roadTo(w.state(), content, z) && roadTo(w.state(), content, z)!.id !== at?.id);
+    expect(next).toBeDefined();
+    // 주인공이 이끌면 그 길에 서야 한다
+    expect(w.executeTool("lead", { leader: "player", why: "시험" }).ok).toBe(true);
+    expect(w.executeTool("take_action", act({ move_to: next })).ok).toBe(false);
+    // 분대장이 이끌면 간다
+    expect(w.executeTool("lead", { leader: LEADER, why: "시험" }).ok).toBe(true);
+    const r = w.executeTool("take_action", act({ move_to: next }));
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(w.state().playerZone).toBe(next);
+  });
+
+  it("주인공이 모르는 장소는 이끄는 사람을 따라 한 칸씩 간다", () => {
+    const w = world();
+    withLeader(w);
+    expect(leave(w).ok).toBe(true);
+    // 주인공이 처음 가는 구역으로 (분대장이 아는 곳)
+    const known = new Set(npcKnownZones(w.state(), content, LEADER));
+    const next = neighbors(content, w.state().playerZone!).find((z) => known.has(z) && !knowsZone(w.state(), content, z) && content.locations[z]?.kind === "zone");
+    expect(next).toBeDefined();
+    const moved = w.executeTool("take_action", act({ move_to: next }));
+    expect(moved.ok, moved.ok ? "" : moved.error).toBe(true);
+    const s = w.state();
+    const zone = s.playerZone!;
+    const places = placesIn(s, content, zone);
+    const here = s.playerPlace;
+    const unknown = places.filter((p) => !knowsPlace(s, content, zone, p.id) && npcKnowsPlace(s, content, LEADER, zone, p.id) && !p.jail && !p.gate);
+    const adjacent = unknown.find((p) => places.find((x) => x.id === here)?.near.includes(p.id));
+    const far = unknown.find((p) => !places.find((x) => x.id === here)?.near.includes(p.id) && p.id !== here);
+    if (far) {
+      const r = w.executeTool("take_action", act({ place_to: far.id }));
+      expect(r.ok).toBe(false);
+      expect(text(r)).toContain("한 칸씩");
+    }
+    if (adjacent) {
+      const r = w.executeTool("take_action", act({ place_to: adjacent.id }));
+      expect(r.ok, r.ok ? "" : r.error).toBe(true);
+      expect(w.state().playerPlace).toBe(adjacent.id);
+      expect(knowsPlace(w.state(), content, zone, adjacent.id)).toBe(true);
+    }
+    expect(!!far || !!adjacent).toBe(true);
+  });
+});
+
+describe("약속해 둔 동행 (12-380)", () => {
+  it("약속한 때 전에는 따라오지 않고, 때가 되어 거점을 나서면 데려올 사람과 함께 따라나선다", () => {
+    const w = world();
+    const { r, mates } = withLeader(w, { in_hours: 3 });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(w.state().pledges[LEADER]).toMatchObject({ why: "약 구하러 수색에 데려간다", squad: mates });
+    expect(w.state().companions).not.toContain(LEADER);
+    const status = describePlayerState(w.state(), content);
+    expect(status).toContain("약속해 둔 동행");
+
+    wait(w, 4 * 60);
+    const out = leave(w);
+    expect(out.ok, out.ok ? "" : out.error).toBe(true);
+    expect(text(out)).toContain("약속해 둔 동행");
+    expect(w.state().companions).toContain(LEADER);
+    for (const id of mates) expect(w.state().companions).toContain(id);
+    expect(w.state().pledges[LEADER]).toBeUndefined();
+    expect(leaderOf(w.state(), content).id).toBe(LEADER);
+  });
+
+  it("약속한 때 전에 나서면 따라오지 않는다. 하루 넘게 지나면 흐지부지된다", () => {
+    const w = world();
+    withLeader(w, { in_hours: 5 });
+    expect(leave(w).ok).toBe(true);
+    expect(w.state().companions).not.toContain(LEADER);
+    wait(w, 30 * 60);
+    runCompanions(w.ctx());
+    expect(w.state().pledges[LEADER]).toBeUndefined();
+  });
+});
+
+describe("길을 아는 넓이 (12-380)", () => {
+  it("수색대 분대장은 3칸, 분대원은 2칸까지 안다", () => {
+    const w = world();
+    const s = w.state();
+    const grunt = content.roles[ROLE]!.squad_mates!.find((id) => s.characters[id]?.occupation?.id === "scavenger" && s.characters[id]?.rank === "grunt");
+    const lead = new Set(npcKnownZones(s, content, LEADER));
+    expect(lead.has("old_town")).toBe(true);
+    expect(lead.has("pharmacy_alley")).toBe(true);
+    if (grunt) expect(npcKnownZones(s, content, grunt)).not.toContain("pharmacy_alley");
+  });
+});

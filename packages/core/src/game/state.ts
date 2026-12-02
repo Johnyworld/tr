@@ -62,7 +62,8 @@ import { startingSkills } from "./creation.ts";
 // 131: 가방 (공통 규칙 26, 12-358). bags, bagSeq, equipped.back, 이벤트 bag_packed·item_transferred.bagId·item_stashed.bagId·item_equipped.bagId
 // 133: 함께 걷던 사람 (12-368). walkingWith. 기한이 지나도 남는 임무 (12-369): mission_reported.disobedience, 이벤트 walkers_released
 // 134: PT47·48 고침 (12-375). item_granted.from
-export const SAVE_SCHEMA_VERSION = 134;
+// 135: 이끄는 사람과 청해서 붙는 동행 (12-380). lead, pledges, bonds.why·awaitDepart, 이벤트 lead_set·lead_cleared·companion_pledged·companion_pledge_dropped
+export const SAVE_SCHEMA_VERSION = 135;
 
 /** 계획 목표가 바뀌면 그 목표에 쌓인 공(credits)을 비운다: 다른 목표의 "덕분에"로 옮겨 붙지 않게 (PT37 약탈조원) */
 function retarget(clock: { target: string; credits?: unknown }, target: string): void {
@@ -166,6 +167,10 @@ export const bondSchema = z.strictObject({
   /** 임무 짝: 이 임무가 끝나면 돌아간다 */
   missionId: z.string().optional(),
   until: bondUntilSchema.optional(),
+  /** 왜 같이 가는지 한 줄 (청해서 붙은 동행, 12-380: 세션이 끊겨도 남는다) */
+  why: z.string().optional(),
+  /** 거점에서 붙었다: 한 번 나선 뒤에야 until.zone(거점)에 돌아와 끝난다 (12-380). 나서면 지운다 */
+  awaitDepart: z.boolean().optional(),
   /** 목적을 이뤄 갈림길에 섰다 (lean: 남고 싶어 하는지, decideBy: 정하지 않으면 이 시각에 기울기대로) */
   crossroads: z.strictObject({ lean: z.enum(["stay", "leave"]), decideBy: z.number().int() }).optional(),
   /** 잠시 떨어져 있다: zone에서 기다리거나(until null), 볼일을 보고 until에 돌아온다(zone null) */
@@ -672,6 +677,15 @@ export function createGameSchemas(s: Scenario) {
     lastRoute: z.strictObject({ from: z.string(), to: z.string() }).nullable().default(null),
     /** 바로 앞 이동(구역·장소)에 with로 함께 온 사람 (12-368, 유소진 판: with를 빠뜨려 하늘을 두고 떠났다). 다음 이동에서 with·leave로 정해야 한다 (공통 규칙 15) */
     walkingWith: z.array(z.string()).default([]),
+    /**
+     * 나선 무리를 이끄는 사람 (공통 규칙 8, 12-380). GM이 정했거나(같은 계급) 주인공이 넘겨받았을 때만 적는다.
+     * 없으면 계급으로 정한다 (rules/company.ts leaderOf). by는 주인공 id이거나 곁의 사람 동행
+     */
+    lead: z.strictObject({ by: z.string(), why: z.string() }).nullable().default(null),
+    /** 약속해 둔 동행 (12-380): 청을 받아들였지만 at에 합류한다. squad는 이끄는 사람이 데려올 사람, leads는 같은 계급인데 이 사람이 이끌기로 했는지 */
+    pledges: z
+      .record(z.string(), z.strictObject({ at: z.number().int(), since: z.number().int(), why: z.string(), squad: z.array(z.string()).default([]), leads: z.string().nullable().default(null) }))
+      .default({}),
     /** 구역마다 오늘 뒤진 횟수 (수색, 기획서 4.7) */
     /** 오늘 뒤진 곳: count는 뒤진 양(수색 범위가 있으면 deplete_minutes 단위, 12-355), hurt는 그날 그곳 수색으로 다쳤는지 (다시 다치지 않는다) */
     zoneSearches: z.record(z.string(), z.strictObject({ day: z.number().int(), count: z.number().int(), hurt: z.boolean().optional() })).default({}),
@@ -1113,7 +1127,13 @@ export function createGameSchemas(s: Scenario) {
     /** 숨은 관계를 털어놓았다 */
     z.strictObject({ type: z.literal("tie_revealed"), key: z.string() }),
     /** 함께 다니기 시작했다. kind가 없으면 이전 세이브 (코드가 틀로 정한다) */
-    z.strictObject({ type: z.literal("companion_joined"), characterId: z.string(), kind: z.enum(BOND_KINDS).optional(), missionId: z.string().optional(), until: bondUntilSchema.optional() }),
+    z.strictObject({ type: z.literal("companion_joined"), characterId: z.string(), kind: z.enum(BOND_KINDS).optional(), missionId: z.string().optional(), until: bondUntilSchema.optional(), why: z.string().optional(), awaitDepart: z.boolean().optional() }),
+    /** 나선 무리를 이끄는 사람을 정했다 (12-380). 계급으로 정해지는 경우에는 남기지 않는다 */
+    z.strictObject({ type: z.literal("lead_set"), by: z.string(), why: z.string() }),
+    z.strictObject({ type: z.literal("lead_cleared") }),
+    /** 나중에 함께 나서기로 약속했다 (12-380). at에 합류하고, 하루 넘게 지나면 흐지부지된다 */
+    z.strictObject({ type: z.literal("companion_pledged"), characterId: z.string(), at: z.number().int(), why: z.string(), squad: z.array(z.string()), leads: z.string().nullable() }),
+    z.strictObject({ type: z.literal("companion_pledge_dropped"), characterId: z.string() }),
     /** 헤어졌다 (함께 다니는 이유가 끝났다) */
     z.strictObject({ type: z.literal("companion_left"), characterId: z.string(), reason: z.string().optional() }),
     /** 잠시 떨어진다: zone에서 기다리거나, until에 돌아온다 */
@@ -1536,6 +1556,8 @@ export const EMPTY_STATE: GameState = {
   keptExtras: {},
   lastRoute: null,
   walkingWith: [],
+  lead: null,
+  pledges: {},
   options: { mature: false, dialogue: "novel" },
   memos: {},
   stashes: {},
@@ -2053,13 +2075,36 @@ function reduce(state: GameState, next: GameState, event: GameEvent): GameState 
           since: state.time,
           ...(event.missionId ? { missionId: event.missionId } : {}),
           ...(event.until ? { until: event.until } : {}),
+          ...(event.why ? { why: event.why } : {}),
+          ...(event.awaitDepart ? { awaitDepart: true } : {}),
         };
+      }
+      if (next.pledges?.[event.characterId]) {
+        next.pledges = { ...next.pledges };
+        delete next.pledges[event.characterId];
       }
       return next;
     }
+    case "lead_set":
+      next.lead = { by: event.by, why: event.why };
+      return next;
+    case "lead_cleared":
+      next.lead = null;
+      return next;
+    case "companion_pledged":
+      next.pledges = { ...next.pledges, [event.characterId]: { at: event.at, since: state.time, why: event.why, squad: [...event.squad], leads: event.leads } };
+      return next;
+    case "companion_pledge_dropped":
+      if (next.pledges?.[event.characterId]) {
+        next.pledges = { ...next.pledges };
+        delete next.pledges[event.characterId];
+      }
+      return next;
     case "companion_left": {
       next.companions = next.companions.filter((id) => id !== event.characterId);
       delete next.bonds[event.characterId];
+      // 이끌던 사람이 떠나면 다시 계급으로 정한다. 곁에 아무도 없으면 이끌 무리도 없다 (12-380)
+      if (next.lead && (next.lead.by === event.characterId || !next.companions.length)) next.lead = null;
       // 자기 자리로 돌아가 옷을 갈아입는다 (플레이 테스트 12: 동행이던 사람의 젖은 옷이 이틀 넘게 마르지 않았다)
       if (next.wet?.[event.characterId]) {
         next.wet = { ...next.wet };
@@ -2938,6 +2983,8 @@ function reduce(state: GameState, next: GameState, event: GameEvent): GameState 
       // 시작하는 시각에 놓인 구역이 시작한 구역이다 (새 세계·이어받기)
       if (state.time === state.runStartedAt) next.runStartZone = event.to;
       for (const b of Object.values(next.bonds)) if (b.apart?.zone && b.apart.zone === event.from) b.apart.left = true;
+      // 거점에서 붙은 사람은 한 번 나서야 거점에 돌아와 끝난다 (12-380)
+      for (const b of Object.values(next.bonds)) if (b.awaitDepart && b.until?.zone !== event.to) delete b.awaitDepart;
       // 우리 땅을 떠난 시각 (공통 규칙 3의 자리 비움)
       const mine = next.characters[next.playerId]?.factionId;
       if (mine && next.leftHomeAt === null && next.zones[event.to]?.owner !== mine) next.leftHomeAt = state.time;
@@ -3132,6 +3179,8 @@ function reduce(state: GameState, next: GameState, event: GameEvent): GameState 
       }
       next.companions = [];
       next.bonds = {};
+      next.lead = null;
+      next.pledges = {};
       // 앞 주인공이 놓은 덫은 다음 주인공이 모른다 (플레이 테스트 13)
       next.traps = [];
       next.leftHomeAt = null;

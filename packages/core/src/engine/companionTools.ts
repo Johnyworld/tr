@@ -1,11 +1,12 @@
 import { stakesOf } from "../rules/stakes.ts";
 import { heldOf } from "../rules/held.ts";
-import { atWaitingSpot, currentPlace } from "../rules/place.ts";
+import { atWaitingSpot, currentPlace, inZone, npcOuterZones } from "../rules/place.ts";
+import { canLead, joinProblem, leaderOf, rankLevel } from "../rules/company.ts";
 import { z } from "zod";
 import { templateKind } from "../game/kinds.ts";
 import type { RoleContent } from "../content/schemas.ts";
 import { playerCalls } from "../game/acquaintance.ts";
-import { activeCompanions, bondOf } from "../game/companions.ts";
+import { activeCompanions, bondOf, describeUntil } from "../game/companions.ts";
 import { NEUTRAL_RELATION } from "../game/reputation.ts";
 import type { Bond, GameState } from "../game/state.ts";
 import { formatTime } from "../rules/time.ts";
@@ -43,6 +44,8 @@ function note(npcName: string, action: "enter" | "leave", text: string): ToolDis
 export function runCompanions(ctx: ToolContext): ToolDisplayEvent[] {
   const { store, content } = ctx;
   const out: ToolDisplayEvent[] = [];
+  // 약속해 둔 동행이 하루 넘게 지나면 흐지부지된다 (12-380, 벌점 없음)
+  for (const [id, p] of Object.entries(store.getState().pledges ?? {})) if (store.getState().time > p.at + PLEDGE_LAPSE_MINUTES) store.append({ type: "companion_pledge_dropped", characterId: id });
   const ids = [...new Set([...store.getState().companions, ...Object.keys(store.getState().bonds ?? {})])].sort();
   for (const id of ids) {
     const state = store.getState();
@@ -142,7 +145,8 @@ export function releaseBuddies(ctx: ToolContext, missionId: string): string[] {
 /** 임무 짝은 임무가 끝나면, 나선 길의 짝은 우리 거점으로 돌아오면 자기 자리로 돌아간다 */
 function buddyDone(state: GameState, bond: Bond): boolean {
   if (bond.missionId) return state.missions[bond.missionId]?.status !== "active";
-  return !bond.until?.zone || state.playerZone === bond.until.zone;
+  // 거점에서 붙은 사람은 한 번 나선 뒤에야 끝난다 (12-380)
+  return !bond.until?.zone || (!bond.awaitDepart && state.playerZone === bond.until.zone);
 }
 
 /** 짝이 될 수 있는 여유 인원: 같은 무리의 아는 동료로, 같은 계급이고 다른 일을 맡지 않은 사람.
@@ -211,45 +215,212 @@ export function pairOfferLine(ctx: ToolContext, before: GameState): string | nul
   return `짝 제안: 이 무리는 둘이 짝지어 나서는 것이 규칙이다. ${josa(`${playerCalls(now, content, id)}(${id})`, "을/를")} 짝으로 붙일 수 있다. 플레이어에게 붙일지 짧게 묻고 멈춘다 (거절해도 불이익은 없고 혼자 간다). 답에 따라 pair_up {target: "${id}", accept}를 부른다. 묻기 전에는 짝이 있는 것처럼 서술하지 않는다.`;
 }
 
+/** 약속해 둔 동행은 약속한 때에서 이만큼 지나면 흐지부지된다 (12-380: 벌점 없이 조용히) */
+const PLEDGE_LAPSE_MINUTES = 24 * 60;
+/** 이끄는 사람이 데려오는 분대원 수 (12-380 사용자 결정: GM이 1~3명) */
+const MAX_SQUAD_ALONG = 3;
+
+/** 청해서 붙는 동행의 함께 다니는 이유 (12-380): 같은 무리면 짝(임무가 있으면 그 임무, 없으면 거점으로 돌아올 때까지), 무리 밖이면 같은 목적 */
+function askedBond(state: GameState, content: ToolContext["content"], target: string, opts: { untilZone: string | null; forHours: number | null }): { kind: Bond["kind"]; missionId?: string; until?: Bond["until"]; awaitDepart?: boolean } | string {
+  const me = state.characters[state.playerId];
+  const sameFaction = !!me?.factionId && state.characters[target]?.factionId === me.factionId;
+  if (sameFaction) {
+    const mission = activeMissionOf(state.missions, me.id);
+    if (mission) return { kind: "buddy", missionId: mission.id };
+    const base = baseOfNow(state, content, me.factionId);
+    if (base) return { kind: "buddy", until: { zone: base }, ...(state.playerZone === base ? { awaitDepart: true } : {}) };
+  }
+  if (opts.untilZone && !content.locations[opts.untilZone]) return `알 수 없는 구역: ${opts.untilZone}`;
+  if (!opts.untilZone && !opts.forHours) return "무리 밖 사람(또는 거점이 없는 무리)과 함께 가려면 언제까지인지 정한다: until_zone(어디까지) 또는 for_hours(몇 시간).";
+  return { kind: "purpose", until: { ...(opts.untilZone ? { zone: opts.untilZone } : {}), ...(opts.forHours ? { at: state.time + opts.forHours * 60 } : {}) } };
+}
+
+/** 이끄는 사람이 데려오는 분대원을 검사한다: 이끄는 사람과 같은 무리, 계급이 낮고, 이 구역에 있고, 함께 다닐 수 있는 사람 */
+function squadAlongProblem(ctx: ToolContext, leader: string, ids: readonly string[]): string | null {
+  const { store, content } = ctx;
+  const state = store.getState();
+  if (ids.length > MAX_SQUAD_ALONG) return `데려오는 분대원은 ${MAX_SQUAD_ALONG}명까지다 (거점에 남는 사람도 있어야 한다).`;
+  const lead = state.characters[leader];
+  for (const id of ids) {
+    if (id === leader) return "이끄는 사람 자신은 squad에 넣지 않는다.";
+    const c = state.characters[id];
+    const name = playerCalls(state, content, id);
+    if (!c || !lead || c.factionId !== lead.factionId) return `${name}: ${playerCalls(state, content, leader)}와 같은 무리 사람이 아니다.`;
+    if (rankLevel(state, content, id) >= rankLevel(state, content, leader)) return `${name}: ${playerCalls(state, content, leader)}보다 계급이 낮은 사람만 데려온다.`;
+    if (!state.scene.present.includes(id) && !inZone(state, content, id)) return `${name}: 이 구역에 없다.`;
+    const bad = joinProblem(state, content, id);
+    if (bad) return bad;
+  }
+  return null;
+}
+
+/** 청해서 붙는 동행을 붙인다 (이끄는 사람과 데려오는 분대원, 이끄는 사람 기록). 돌려주는 글 */
+function joinAsked(ctx: ToolContext, target: string, why: string, bond: Exclude<ReturnType<typeof askedBond>, string>, squad: readonly string[], leads: string | null): string {
+  const { store, content } = ctx;
+  for (const id of [target, ...squad]) store.append({ type: "companion_joined", characterId: id, kind: bond.kind, why, ...(bond.missionId ? { missionId: bond.missionId } : {}), ...(bond.until ? { until: bond.until } : {}), ...(bond.awaitDepart ? { awaitDepart: true } : {}) });
+  if (leads) store.append({ type: "lead_set", by: leads === "player" ? store.getState().playerId : target, why: leads === "player" ? "주인공이 앞장서기로 했다" : leads });
+  const state = store.getState();
+  const name = playerCalls(state, content, target);
+  const ends = bond.missionId ? "임무를 보고하거나 포기하면" : bond.until?.zone && bond.kind === "buddy" ? "우리 거점에 돌아오면" : describeUntil(content, bond.until);
+  const lead = leaderOf(state, content);
+  const leadLine = lead.id === state.playerId
+    ? "주인공이 이끈다: 갈 곳은 플레이어가 정한다."
+    : `${josa(playerCalls(state, content, lead.id), "이/가")} 이끈다 (${lead.why}): 갈 곳과 길은 그 사람이 자기가 아는 곳으로 정하고, 플레이어에게는 갈림길·위험·따로 움직일지 같은 순간에만 묻는다. 상태의 '이끄는 사람' 줄을 본다.`;
+  return [
+    `${josa(name, "이/가")} 함께 나선다 (${why})${squad.length ? `. 데려오는 사람: ${squad.map((id) => playerCalls(state, content, id)).join(", ")}` : ""}. 동행: 말하지 않아도 따라온다. ${ends ? `${ends} 자기 자리로 돌아간다.` : ""}`,
+    leadLine,
+    "따라나서는 장면을 짧게 서술한다.",
+  ].join("\n");
+}
+
 const pairUp = defineTool({
   name: "pair_up",
   description:
-    "짝(2인 1조)을 붙인다. 두 경우에 쓴다. (1) 임무 없이 거점을 나설 때 결과의 '짝 제안'에 플레이어가 답한 뒤: 제안에 나온 사람 id만, accept true면 우리 거점으로 돌아올 때까지 함께 다니고 false면 혼자 간다 (불이익 없음). " +
-    "(2) 짝 없는 임무를 수행 중에 플레이어가 장면의 같은 무리 사람에게 같이 가 달라고 청해 그 사람이 받아들였을 때 (받아들일지는 그 사람의 처지·관계로 정하고, 망설일 만하면 교섭 판정을 먼저): accept true면 그 사람이 이 임무의 짝이 되어 함께 다니고, 임무를 보고하면 자기 자리로 돌아간다. with로 끌고 다니지 않는다 (12-370)",
+    "함께 나설 사람을 동행으로 붙인다. (1) 짝 제안: 임무 없이 거점을 나설 때 결과의 '짝 제안'에 플레이어가 답한 뒤. 제안에 나온 사람 id, why 없이, accept true면 우리 거점으로 돌아올 때까지 함께 다니고 false면 혼자 간다 (불이익 없음). " +
+    "(2) 청해서 붙는 동행 (12-380): 플레이어가 장면의 사람에게 같이 가 달라고 청해 그 사람이 받아들였을 때 (계급·상관 여부와 상관없이. 받아들일지는 그 사람의 처지·관계로 GM이 정하고, 망설일 만하면 교섭 판정을 먼저). why에 왜 같이 가는지 한 줄. " +
+    "같은 무리면 임무가 있으면 그 임무를 보고할 때까지, 없으면 우리 거점에 돌아올 때까지 함께 다닌다. 무리 밖 사람이면 until_zone이나 for_hours. " +
+    "분대장 같은 이끄는 사람이 분대원을 데려오면 squad에 1~3명 (그 사람보다 계급이 낮고 이 구역에 있는 사람). 나중에 함께 나서기로 했으면 in_hours (약속해 둔 동행: 그때 합류하고, 거점을 나서면 저절로 따라나선다). " +
+    "with로 끌고 다니지 않는다. 이끄는 사람은 계급으로 정해진다. 같은 계급이면 leads로 정한다",
   schema: z.strictObject({
-    target: z.string().describe("짝 제안에 나온 사람의 id"),
+    target: z.string().describe("함께 나설 사람 id"),
     accept: z.boolean(),
+    why: z.string().max(80).nullable().default(null).describe("(2) 왜 같이 가는지 한 줄 (예: 약 구하러 수색에 데려간다). 짝 제안에 답할 때는 null"),
+    squad: z.array(z.string()).default([]).describe("(2) target이 데려오는 분대원 id 1~3명. 없으면 []"),
+    leads: z.string().max(80).nullable().default(null).describe("(2) 같은 계급이라 누가 이끌지 GM이 정할 때: target이 이끌면 그 까닭(짬밥 등) 한 줄, 주인공이 이끌면 \"player\". 계급으로 정해지면 null"),
+    in_hours: z.number().int().min(1).max(72).nullable().default(null).describe("(2) 지금이 아니라 나중에 합류하기로 했으면 몇 시간 뒤. 아니면 null"),
+    until_zone: z.string().nullable().default(null).describe("(2) 무리 밖 사람: 이 구역에 닿을 때까지. 아니면 null"),
+    for_hours: z.number().int().min(1).max(72).nullable().default(null).describe("(2) 무리 밖 사람: 몇 시간 함께. 아니면 null"),
   }),
   run(input, ctx): ToolOutcome {
     const { store, content } = ctx;
     const state = store.getState();
     const name = playerCalls(state, content, input.target);
-    if (!input.accept) return { ok: true, resultText: "짝을 붙이지 않는다. 혼자 간다. 불이익은 없다.", display: { type: "presence", npcName: name, action: "leave" }, silent: true };
+    const pledge = state.pledges?.[input.target];
+    if (!input.accept) {
+      if (pledge) store.append({ type: "companion_pledge_dropped", characterId: input.target });
+      return { ok: true, resultText: `${josa(name, "을/를")} 붙이지 않는다.${pledge ? " 함께 나서기로 한 약속도 접었다." : " 혼자 간다. 불이익은 없다."}`, display: { type: "presence", npcName: name, action: "leave" }, silent: true };
+    }
     const me = state.characters[state.playerId];
-    if (Object.values(state.bonds ?? {}).some((b) => b.kind === "buddy")) return { ok: false, error: "이미 짝이 있다." };
-    // 임무 중 청한 짝 (12-370, 유소진 판: 길잡이로 청해 교섭에 성공한 하늘이 동행이 될 길이 없어 with로 끌려다녔다)
-    const mission = me ? activeMissionOf(state.missions, me.id) : undefined;
-    if (mission) {
-      if (!state.scene.present.includes(input.target)) return { ok: false, error: `${josa(name, "은/는")} 장면에 없다. 짝으로 청하려면 그 사람 앞에서 (npc_presence로 들인 뒤) 부른다.` };
-      if (!buddyPool(ctx, mission.giverId, true).includes(input.target)) return { ok: false, error: `${josa(name, "은/는")} 짝으로 붙일 수 없다: 같은 무리의 아는 사람이고, 임무를 준 사람이 아니고, 분대·다른 짝 같은 다른 일을 맡지 않았어야 한다.` };
-      store.append({ type: "companion_joined", characterId: input.target, kind: "buddy", missionId: mission.id });
+    const why = input.why?.trim() || pledge?.why || null;
+    // (1) 짝 제안 (12-351): 임무 없이 거점을 나선 뒤 제안에 나온 사람
+    if (!why) {
+      if (me && activeMissionOf(state.missions, me.id)) return { ok: false, error: "임무 중에 청한 사람이면 why(왜 같이 가는지)를 적는다." };
+      const base = baseOfNow(state, content, me?.factionId);
+      if (!base || atOwnBase(state, content)) return { ok: false, error: "짝 제안은 거점을 나선 뒤에만 받는다. 플레이어가 청해 받아들였으면 why(왜 같이 가는지)를 적는다." };
+      if (Object.values(state.bonds ?? {}).some((b) => b.kind === "buddy")) return { ok: false, error: "이미 짝이 있다." };
+      if (!buddyPool(ctx, null).includes(input.target)) return { ok: false, error: "짝 제안에 나온 사람이 아니다. 플레이어가 청해 받아들였으면 why(왜 같이 가는지)를 적는다." };
+      store.append({ type: "companion_joined", characterId: input.target, kind: "buddy", until: { zone: base } });
       return {
         ok: true,
-        resultText: `${josa(name, "이/가")} 이 임무("${mission.title}")의 짝으로 함께 다닌다 (동행: 말하지 않아도 따라온다). 임무를 보고하거나 포기하면 자기 자리로 돌아간다. 따라나서는 장면을 짧게 서술한다.`,
+        resultText: `${josa(name, "이/가")} 짝으로 따라나선다. 우리 거점으로 돌아올 때까지 함께 다닌다 (2인 1조). 따라나서는 장면을 짧게 서술한다.`,
         display: { type: "presence", npcName: name, action: "enter" },
       };
     }
-    const base = baseOfNow(state, content, me?.factionId);
-    if (!base || atOwnBase(state, content)) return { ok: false, error: "거점을 나선 뒤에만 짝을 붙인다 (임무 중이면 그 임무의 짝으로 청할 수 있다)." };
-    if (!buddyPool(ctx, null).includes(input.target)) return { ok: false, error: "지금은 짝으로 붙일 수 없는 사람이다 (짝 제안에 나온 사람만)." };
-    store.append({ type: "companion_joined", characterId: input.target, kind: "buddy", until: { zone: base } });
-    return {
-      ok: true,
-      resultText: `${josa(name, "이/가")} 짝으로 따라나선다. 우리 거점으로 돌아올 때까지 함께 다닌다 (2인 1조). 따라나서는 장면을 짧게 서술한다.`,
-      display: { type: "presence", npcName: name, action: "enter" },
-    };
+    // (2) 청해서 붙는 동행 (12-380)
+    if (!state.scene.present.includes(input.target)) return { ok: false, error: `${josa(name, "은/는")} 장면에 없다. 함께 나서기로 하려면 그 사람 앞에서 (npc_presence로 들인 뒤) 부른다.` };
+    const bad = joinProblem(state, content, input.target);
+    if (bad) return { ok: false, error: bad };
+    const squad = input.squad.length ? input.squad : (pledge?.squad ?? []);
+    const leads = input.leads?.trim() || pledge?.leads || null;
+    if (input.in_hours) {
+      // 데려올 사람은 합류할 때 다시 본다 (그 사이 다른 일을 맡을 수 있다)
+      if (squad.length > MAX_SQUAD_ALONG) return { ok: false, error: `데려오는 분대원은 ${MAX_SQUAD_ALONG}명까지다.` };
+      const at = state.time + input.in_hours * 60;
+      store.append({ type: "companion_pledged", characterId: input.target, at, why, squad: [...squad], leads });
+      return {
+        ok: true,
+        resultText: `${josa(name, "은/는")} ${formatTime(at)}에 함께 나서기로 했다 (${why}). 그때가 되면 상태에 '약속해 둔 동행'으로 알리고, 그 사람이 있는 거점을 나서면 저절로 따라나선다. 하루가 넘도록 나서지 않으면 흐지부지된다 (벌점 없음).`,
+        display: { type: "presence", npcName: `${name} · 약속`, action: "enter" },
+        silent: true,
+      };
+    }
+    const bond = askedBond(state, content, input.target, { untilZone: input.until_zone, forHours: input.for_hours });
+    if (typeof bond === "string") return { ok: false, error: bond };
+    const squadBad = squadAlongProblem(ctx, input.target, squad);
+    if (squadBad) return { ok: false, error: squadBad };
+    return { ok: true, resultText: joinAsked(ctx, input.target, why, bond, squad, leads), display: { type: "presence", npcName: name, action: "enter" } };
   },
 });
+
+const leadTool = defineTool({
+  name: "lead",
+  description:
+    "나선 무리를 누가 이끄는지 바꾼다 (12-380). 주인공이 앞장서겠다고 청해 이끌던 사람이 받아들였을 때(받아들일지는 처지·관계로 GM이 정한다), 또는 같은 계급 사이에서 이끄는 사람을 다시 정할 때. " +
+    "이끄는 사람이 쓰러지거나 떠나면 시스템이 계급으로 다음 사람을 정하니 부르지 않는다",
+  schema: z.strictObject({
+    leader: z.string().describe("이끌 사람: 주인공이면 \"player\", 아니면 곁의 사람 동행 id"),
+    why: z.string().min(1).max(80).describe("왜 그 사람이 이끄는지 한 줄"),
+  }),
+  run(input, ctx): ToolOutcome {
+    const { store, content } = ctx;
+    const state = store.getState();
+    const by = input.leader === "player" ? state.playerId : input.leader;
+    if (!canLead(state, content, by)) return { ok: false, error: `${input.leader}: 곁에서 함께 다니는 사람이 아니다 (이끌 수 있는 것은 주인공이나 곁의 사람 동행).` };
+    if (leaderOf(state, content).id === by) return { ok: false, error: "이미 그 사람이 이끈다." };
+    store.append({ type: "lead_set", by, why: input.why.trim() });
+    const who = by === state.playerId ? "주인공" : playerCalls(state, content, by);
+    return { ok: true, resultText: `이제 ${josa(who, "이/가")} 이끈다 (${input.why.trim()}). ${by === state.playerId ? "갈 곳은 플레이어가 정한다." : "갈 곳과 길은 그 사람이 정한다."} 넘겨받는 장면을 짧게 서술한다.`, display: { type: "presence", npcName: who, action: "enter" }, silent: true };
+  },
+});
+
+/**
+ * 약속해 둔 동행이 거점을 나설 때 따라나선다 (12-380, 유소진 판: "수색 나갈 때 따라가겠다"는 약속이 세션이 끊기자 사라졌다).
+ * 약속한 때가 됐고, 나서기 전 그 사람이 같은 구역에 있었고, 함께 다닐 수 있으면. 돌려주는 줄 (없으면 null)
+ */
+export function pledgeJoinLines(ctx: ToolContext, before: GameState): string | null {
+  const { store, content } = ctx;
+  const now = store.getState();
+  if (!before.playerZone || now.playerZone === before.playerZone || !atOwnBase(before, content, before.playerZone)) return null;
+  const lines: string[] = [];
+  for (const [id, p] of Object.entries(now.pledges ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    const s = store.getState();
+    if (s.time < p.at || !inZone(before, content, id) || joinProblem(s, content, id)) continue;
+    const bond = askedBond(s, content, id, { untilZone: null, forHours: 24 });
+    if (typeof bond === "string") continue;
+    // 데려올 사람 가운데 지금 함께 나설 수 있는 사람만 (나서기 전 그 구역에 있던 사람)
+    const squad = p.squad.filter((m) => inZone(before, content, m) && !joinProblem(s, content, m) && rankLevel(s, content, m) < rankLevel(s, content, id));
+    lines.push(`약속해 둔 동행: ${joinAsked(ctx, id, p.why, bond, squad, p.leads)}`);
+  }
+  return lines.length ? lines.join("\n") : null;
+}
+
+/** 상태에 싣는 이끄는 사람·약속해 둔 동행 줄 (12-380) */
+export function leadLines(state: GameState, content: ToolContext["content"]): string[] {
+  const lines: string[] = [];
+  const lead = leaderOf(state, content);
+  if (lead.id !== state.playerId) {
+    const name = playerCalls(state, content, lead.id);
+    const outer = npcOuterZones(state, content, lead.id).slice(0, 12);
+    const zoneName = (z: string) => content.locations[z]?.name ?? z;
+    lines.push(
+      `이끄는 사람: ${name} (${lead.id}) · ${lead.why}. 갈 곳과 길은 이 사람이 자기가 아는 곳으로 정한다: 칸마다 "여기서 ○쪽으로 가면 ○○다, 따라와"처럼 앞장서고, ` +
+        "주인공이 모르는 길이면 한 칸씩 간다 (구역은 move_to 한 번에 이웃 하나, 구역 안은 이 사람이 아는 장소로 place_to 한 칸씩). " +
+        "플레이어에게는 갈림길·위험·따로 움직일지 같은 순간에만 묻는다. 플레이어가 잠깐 멈춰 뒤지자고 하는 등 제안하면 받을지는 이 사람이 처지(시간·위험·날씨·급한 일·관계)로 정한다. " +
+        "주인공이 앞장서겠다고 청해 받아들이면 lead",
+    );
+    if (outer.length) {
+      lines.push(
+        `${name}이 아는 바깥 구역 (가까운 순. 이 밖은 모른다: 짐작으로만 말한다):\n${outer
+          .map((o) => `  - ${zoneName(o.zone)} (${o.zone}) · ${o.hops === 1 ? "이웃" : `${o.hops}칸`}${o.hops > 1 ? ` · ${zoneName(o.via)} 지나서` : ""}${o.direction ? ` · ${o.hops === 1 ? "길이" : `${zoneName(o.via)} 길이`} ${o.direction}` : ""}${o.shops.length ? ` · 가게: ${o.shops.join(", ")}` : ""}`)
+          .join("\n")}`,
+      );
+    } else lines.push(`${name}은 이 근처 바깥을 잘 모른다: 길을 물으면 짐작으로만 말한다.`);
+  }
+  for (const [id, p] of Object.entries(state.pledges ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    const name = playerCalls(state, content, id);
+    const along = p.squad.length ? `, 데려올 사람 ${p.squad.map((m) => playerCalls(state, content, m)).join("·")}` : "";
+    if (state.time < p.at) {
+      lines.push(`약속해 둔 동행: ${name} (${id}) · ${formatTime(p.at)}에 함께 나서기로 했다 (${p.why}${along}). 그 전에 나서면 따라오지 않는다`);
+    } else if (joinProblem(state, content, id)) {
+      lines.push(`약속해 둔 동행: ${josa(name, "은/는")} 약속한 때가 지났는데 나타나지 않는다 (까닭은 주인공이 알 수 없다. 지어내지 않는다)`);
+    } else if (inZone(state, content, id)) {
+      lines.push(`약속해 둔 동행: 약속한 때가 됐다. ${josa(name, "이/가")} 함께 나서기로 했다 (${p.why}${along}). 장면에 들여(npc_presence) 합류하는 장면을 열고 pair_up {target: "${id}", accept: true}로 붙인다. 그대로 거점을 나서면 저절로 따라나선다`);
+    } else {
+      lines.push(`약속해 둔 동행: 약속한 때가 됐지만 ${josa(name, "은/는")} 이 구역에 없다. 그 사람이 있는 곳에서 만나야 함께 나선다`);
+    }
+  }
+  return lines;
+}
 
 /** 역할의 시작 동행 (떠돌이의 가족 등). 세계를 만들 때와 새 캐릭터로 이어 갈 때 */
 export function addStartCompanions(ctx: ToolContext, role: RoleContent | undefined): void {
@@ -366,7 +537,7 @@ const companionCrossroads = defineTool({
   },
 });
 
-export const COMPANION_TOOLS = [companionPart, companionCrossroads, pairUp] as const;
+export const COMPANION_TOOLS = [companionPart, companionCrossroads, pairUp, leadTool] as const;
 
 /** 떨어져 있는 동행은 기다리는 구역에서만 장면·배역에 나온다 */
 export function isAwayCompanion(state: Pick<GameState, "bonds" | "playerZone">, id: string): boolean {

@@ -81,7 +81,9 @@ import { tracesHere } from "./felt.ts";
 import { alertablePartiesLines, seenPartiesLines } from "./partySight.ts";
 import { maskUnknownIds } from "../rules/knowledge.ts";
 import { currentPlace, depthAt, directionTo, doorLabel, homeHidden, knowsPlace, knowsWhoIsAt, knowsZone, peopleAt, placesIn, sharesPlace, unknownDoors } from "../rules/place.ts";
-import { inZone, nearby, npcPlaceGuide, whereIs } from "../rules/place.ts";
+import { inZone, nearby, npcOuterZones, npcPlaceGuide, whereIs } from "../rules/place.ts";
+import { leadLines } from "./companionTools.ts";
+import { npcLeader } from "../rules/company.ts";
 import { beliefText, deedText, matureCard, MENACE_COVER, shownOccupationTitle, toneDownLine } from "../rules/lens.ts";
 
 /**
@@ -172,6 +174,7 @@ export function describePlayerSections(state: GameState, content: Content, summa
       ...bleedingLine(content, player, state),
       ...describeRemains(state, content),
       ...(describeCompanions(state, content) ? [describeCompanions(state, content)] : []),
+      ...leadLines(state, content),
       ...(player.skillPoints > 0 ? [`스킬 포인트 ${player.skillPoints}점 (올리기: -1→0 1점, 0→+1 2점, +1→+2 3점). 적당한 때 플레이어에게 무엇을 올릴지(모아 둘지) 묻고 learn_skill로 올린다`] : []),
     ].join("\n")],
     // 소지품·장비는 바뀔 때만 다시 싣는다 (토큰, 2026-11-26: 시각이 바뀔 때마다 상태 덩어리와 함께 되풀이됐다)
@@ -448,15 +451,25 @@ function placeGuideLines(state: GameState, content: Content, id: string): string
   if (!g) return [];
   const zone = content.locations[state.playerZone ?? ""]?.name ?? state.playerZone;
   const dir = (d: string | null) => (d ? `, ${d}` : "");
+  // 이끄는 사람이 아는 곳은 id도 싣는다: 그 사람을 따라 place_to로 한 칸씩 간다 (12-380)
+  const leading = npcLeader(state, content) === id;
+  const idOf = (p: { id: string }) => (leading ? ` [${p.id}]` : "");
   const items = [
-    ...g.doors.map((d) => `  - 문${d.door} → ${d.place.name} (이 문으로 간다${dir(d.direction)})`),
-    ...g.far.map((f) => `  - ${f.place.name} (${[f.hint, f.direction].filter(Boolean).join(", ") || "이 구역 안"})`),
+    ...g.doors.map((d) => `  - 문${d.door} → ${d.place.name}${idOf(d.place)} (이 문으로 간다${dir(d.direction)})`),
+    ...g.far.map((f) => `  - ${f.place.name}${idOf(f.place)} (${[f.hint, f.direction].filter(Boolean).join(", ") || "이 구역 안"})`),
   ];
   const lines: string[] = [];
+  // 바깥 길을 아는 사람(직분의 길을 아는 넓이)이면 아는 바깥 구역도 (12-380, 유소진 판: 구시가를 아는 수색 분대장이 "모른다"고 했다).
+  // 이끄는 사람이면 상태의 '이끄는 사람' 줄에 이미 있다
+  const occ = content.scenario.occupations.find((o) => o.id === state.characters[id]?.occupation?.id);
+  if ((occ?.knows_range || Object.keys(occ?.knows_range_by_rank ?? {}).length) && npcLeader(state, content) !== id) {
+    const outer = npcOuterZones(state, content, id).slice(0, 10);
+    if (outer.length) lines.push(`이 인물이 아는 바깥 구역 (물으면 길과 무엇이 있는지 일러 줄 수 있다. 이 밖은 짐작으로만): ${outer.map((o) => `${content.locations[o.zone]?.name ?? o.zone}(${o.hops === 1 ? "이웃" : `${o.hops}칸`}${o.shops.length ? `, ${o.shops.join("·")}` : ""})`).join(", ")}`);
+  }
   if (!g.knows) lines.push(`이 인물은 ${josa(zone ?? "이 구역", "을/를")} 잘 모른다${g.seen.length ? ` (함께 가 본 곳만 안다: ${g.seen.map((p) => p.name).join(", ")})` : " (와 본 적이 거의 없다)"}. 길을 물으면 모른다고 하거나 짐작으로만 말한다`);
   if (items.length) {
     lines.push(
-      `이 인물이 아는 ${zone}의 곳 (당신은 아직 모른다. 길을 물으면 방향과 문을 일러 줄 수 있다. 들어도 그곳을 아는 것은 아니다: 문을 하나씩 지나 닿아야 안다. 들은 말은 add_belief로):\n${items.join("\n")}`,
+      `이 인물이 아는 ${zone}의 곳 (당신은 아직 모른다. 길을 물으면 방향과 문을 일러 줄 수 있다. 들어도 그곳을 아는 것은 아니다: 문을 하나씩 지나 닿아야 안다. 들은 말은 add_belief로${leading ? ". 이 사람이 이끄니 place_to에 [id]로 그 사람을 따라 한 칸씩 갈 수 있다" : ""}):\n${items.join("\n")}`,
     );
   }
   return lines;

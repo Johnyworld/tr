@@ -1,5 +1,5 @@
 import { gateClosedTo } from "../rules/admission.ts";
-import { pairOfferLine } from "./companionTools.ts";
+import { pairOfferLine, pledgeJoinLines } from "./companionTools.ts";
 import { createPartyCheck, PARTY_INTERRUPT, runPartyInterrupt, runPartySightings } from "./partySight.ts";
 import {heldOf, heldKind, welcomeRescued } from "../rules/held.ts";
 import { applyBuild, planBuild } from "./facilities.ts";
@@ -23,7 +23,7 @@ import { opponentHarm } from "./opposition.ts";
 import { calmAfterSleep, fearTagIds, frighten, FRIGHT_CAUSES } from "./fear.ts";
 import { hostileHere, hostileZone, raiseAlarm, runAlarm, runInfestedArrival, runRoadEvent } from "./storyletTools.ts";
 import { atStake } from "../rules/stakes.ts";
-import { shareHarmWith } from "../rules/company.ts";
+import { npcLeader, shareHarmWith } from "../rules/company.ts";
 import { onSpottedAtHome } from "../rules/consequence.ts";
 import { situationOf, threatInScene } from "../rules/situation.ts";
 import { playerHeld } from "../rules/held.ts";
@@ -95,7 +95,7 @@ import type { GameState } from "../game/state.ts";
 import type { Content } from "../content/schemas.ts";
 import { hurtResentment, reduceHarm, wrongedResentment } from "../rules/damage.ts";
 import { enterScene } from "./extras.ts";
-import {searchSpot, knownPath, depthAt, zoneOf, comesAlong, undecidedWalkers, pursuers, directionTo, knowsZone, roadTo, currentPlace, nearestRoad, peopleAt, placeById, placeChoices, resolvePlace, unknownDoors, doorLabel, knowsPlace, stepsBetween, whereIs, npcPlaceAt, type Place, whereLabel, arrivalPlace, movePlayer } from "../rules/place.ts";
+import {searchSpot, guidePath, npcKnowsPlace, npcKnownZones, knownPath, depthAt, zoneOf, comesAlong, undecidedWalkers, pursuers, directionTo, knowsZone, roadTo, currentPlace, nearestRoad, peopleAt, placeById, placeChoices, resolvePlace, unknownDoors, doorLabel, knowsPlace, stepsBetween, whereIs, npcPlaceAt, type Place, whereLabel, arrivalPlace, movePlayer } from "../rules/place.ts";
 
 /**
  * 턴 진행의 유일한 입구 (기획서 11.6 take_action). 두 플레이 모드가 같은 함수를 쓴다.
@@ -546,6 +546,9 @@ export function takeAction(input: TakeActionInput, ctx: ToolContext): TakeAction
   const result = withoutWear(practice, () => takeActionInner(input, ctx));
   if (result.ok) {
     settleDeeds(ctx, before);
+    // 약속해 둔 동행은 거점을 나설 때 따라나선다 (12-380). 붙으면 아래 짝 제안은 나오지 않는다
+    const pledged = pledgeJoinLines(ctx, before);
+    if (pledged) result.resultText += `\n${pledged}`;
     // 임무 없이 거점을 나서면 짝(2인 1조)을 붙일지 묻거나 여유 인원이 없다고 알린다 (12-351)
     const pair = pairOfferLine(ctx, before);
     if (pair) result.resultText += `\n${pair}`;
@@ -825,7 +828,10 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     // 처음 가는 구역은 그 구역으로 가는 길에 서 있어야 간다 (12-304, 공통 규칙 15 knowsZone). 탈출·달아나기(판정을 건 이동)는 예외
     const road = roadTo(start, content, input.move_to);
     const at = currentPlace(start, content);
-    if (!escapeAttempt && !input.check && road && at && at.id !== road.id && !knowsZone(start, content, input.move_to)) {
+    // 이끄는 사람이 아는 구역이면 그 사람이 길로 데려간다 (12-380): 주인공이 처음 가는 곳이어도 선언 한 번에 이웃 구역 하나
+    const guide = npcLeader(start, content);
+    const guided = !!guide && npcKnownZones(start, content, guide).includes(input.move_to);
+    if (!escapeAttempt && !input.check && road && at && at.id !== road.id && !knowsZone(start, content, input.move_to) && !guided) {
       // 그 길을 아직 모르면 이름·방향을 알리지 않는다 (원칙 4): 이웃 장소(문)를 지나 길을 찾아가야 한다
       if (!knowsPlace(start, content, start.playerZone, road.id)) {
         return { ok: false, error: `${josa(dest.name, "은/는")} 처음 가는 곳이라 그리로 가는 길(구역을 넘어가는 접점)에 서야 떠날 수 있는데, 그 길이 어디인지 아직 모른다. 이웃 장소(문)를 한 칸씩 지나 찾아간다 (시간은 흐르지 않았다).` };
@@ -884,7 +890,19 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     if (start.infiltration) return { ok: false, error: "잠입 중에는 장소를 옮기지 않는다. 더 깊이는 infiltrate advance(place), 나가려면 infiltrate leave (시간은 흐르지 않았다)." };
     if (start.battle || heldOf(player)) return { ok: false, error: "지금은 장소를 옮길 수 없다 (전투 중이거나 갇혀 있다). 시간은 흐르지 않았다." };
     // 아는 장소나 지금 자리의 '문N'만 (설계 목록 C-1): 모르는 장소의 id를 넣어 보는 우회로를 막는다
-    const to = resolvePlace(start, content, input.place_to);
+    let to = resolvePlace(start, content, input.place_to);
+    // 이끄는 사람이 아는 장소면 그 사람을 따라 한 칸씩 (12-380 사용자 결정: 주인공이 모르는 길은 칸마다 일러 주며 앞장선다)
+    const guide = npcLeader(start, content);
+    const guided = to === undefined && guide && start.playerZone ? placeById(start, content, input.place_to) : null;
+    if (guided && guide && npcKnowsPlace(start, content, guide, start.playerZone!, guided.id)) {
+      const path = guidePath(start, content, guide, guided.id);
+      if (path?.length === 1) to = guided;
+      else if (path?.length) {
+        const next = placeById(start, content, path[0]!)!;
+        const dir = directionTo(start, content, currentPlace(start, content)?.id ?? null, next.id);
+        return { ok: false, error: `주인공이 모르는 길이라 ${josa(playerCalls(start, content, guide), "을/를")} 따라 한 칸씩 간다: ${josa(guided.name, "으로/로")} 가려면 먼저 ${next.name}(${next.id})${dir ? `, ${dir}` : ""} (${path.length}칸. 칸마다 그 사람이 길을 일러 주는 장면으로, 시간은 흐르지 않았다).` };
+      }
+    }
     if (to === undefined) {
       return { ok: false, error: `주인공이 아는 장소가 아니다: ${input.place_to}. 갈 수 있는 곳: ${placeChoices(start, content) || "없음"}. 모르는 곳은 문을 지나 찾아가고, 콘텐츠에 없는 곳(누구의 방·화장실 등)이면 spawn_place로 만든다 (시간은 흐르지 않았다).` };
     }

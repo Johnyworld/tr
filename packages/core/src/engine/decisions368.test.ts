@@ -106,11 +106,11 @@ describe("함께 걷던 사람 (12-368)", () => {
     // 계급이 달라도 청할 수 있다 (길잡이)
     const mate = Object.values(w.state().characters).find((c) => content.npcs[c.id] && c.factionId === me.factionId && c.id !== commander && c.id !== me.id && (w.state().known[me.id] ?? []).includes(c.id) && !c.dead)!.id;
     // 장면에 없으면 거절
-    expect(w.executeTool("pair_up", { target: mate, accept: true }).ok).toBe(false);
+    expect(w.executeTool("pair_up", { target: mate, accept: true, why: "길잡이" }).ok).toBe(false);
     w.executeTool("npc_presence", { npc_id: mate, action: "enter" });
-    // 임무를 준 사람은 짝이 아니다
-    expect(w.executeTool("pair_up", { target: commander, accept: true }).ok).toBe(false);
-    const r = w.executeTool("pair_up", { target: mate, accept: true });
+    // 청해서 붙일 때는 왜 같이 가는지를 적는다 (12-380. 임무를 준 사람도 받아들이면 붙는다: leadOuting.test.ts)
+    expect(w.executeTool("pair_up", { target: mate, accept: true }).ok).toBe(false);
+    const r = w.executeTool("pair_up", { target: mate, accept: true, why: "길잡이" });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     expect(w.state().companions).toContain(mate);
     const rep = w.executeTool("report_mission", { final: true });

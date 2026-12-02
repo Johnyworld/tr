@@ -249,6 +249,7 @@ function checkReferences(content: Content): string[] {
     for (const m of o.skills) if (!content.scenario.moves.some((x) => x.id === m)) problems.push(`${at}: 알 수 없는 스킬 ${m}`);
     for (const i of o.kit) if (!content.items[i]) problems.push(`${at}: 알 수 없는 아이템 ${i}`);
     for (const m of o.missions) if (!content.missions[m]) problems.push(`${at}: 알 수 없는 임무 ${m}`);
+    for (const r of Object.keys(o.knows_range_by_rank ?? {})) if (!content.scenario.rank_ladder.some((x) => x.id === r)) problems.push(`${at}.knows_range_by_rank: 알 수 없는 계급 ${r}`);
   }
   problems.push(...checkMatureLines(content));
   problems.push(...checkPlaceKinds(content));

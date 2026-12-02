@@ -7,18 +7,23 @@
  * - 지혈한다 (staunchHelper): 피 흘리는 주인공을 곁의 사람이 묶는다. 위협이 없으면 그 행동이 끝날 때 (12-256)
  * - 위험을 나눈다 (shareHarmWith): 상대가 있는 판정이 실패해 2단계를 다치게 되면 곁의 사람 하나가 1단계를 대신 받는다 (플레이 테스트 13: 분대원 넷 곁에서 혼자 싸우다 죽었다)
  * 동물 동행의 재주(companion_bonus, 가르친 재주)는 그대로 동물의 몫이다.
+ * - 이끈다 (leaderOf, 12-380): 나선 무리에는 이끄는 사람이 하나 있다. GM이 정했거나 주인공이 넘겨받았으면(state.lead) 그 사람,
+ *   아니면 곁의 같은 무리 사람(짝·분대) 가운데 주인공보다 계급이 높은 사람, 없으면 주인공. 이끄는 사람이 쓰러지거나 떠나면 같은 순서로 다음 사람
+ * - 청해서 붙는 동행 (joinProblem, 12-380): 받아들일지는 GM이 정하고, 여기서는 함께 다닐 수 있는 몸·처지인지만 본다
  */
 import type { Content } from "../content/schemas.ts";
-import { activeCompanions } from "../game/companions.ts";
+import { activeCompanions, bondOf } from "../game/companions.ts";
 import { isCreature } from "../game/kinds.ts";
 import type { GameState } from "../game/state.ts";
 import { effectiveSkill } from "../engine/traits.ts";
-import { harmTrack, incapacitatingSymptom } from "../scenario/scenario.ts";
+import { harmTrack, incapacitatingSymptom, rankOf } from "../scenario/scenario.ts";
 import { tiesOf } from "../game/ties.ts";
 import { heldOf } from "./held.ts";
 import { threatInScene } from "./situation.ts";
 import { roleOf } from "../game/state.ts";
 import { squadMembers } from "../engine/command.ts";
+import { keepsAway } from "./crossed.ts";
+import { playerCalls } from "../game/acquaintance.ts";
 
 /** 곁에 있는 동행 (함께 다니고 지금 장면에 있는 사람·동물) */
 export function companionsHere(state: GameState): string[] {
@@ -167,4 +172,58 @@ export function ableNow(state: GameState, content: Content, id: string): boolean
 /** 곁에 있는 동행 (공포가 가라앉고 마음이 쉬는 몫): 장면에 있고 움직일 수 있는 동행. 끌고 가는 포로는 빼고 */
 export function companyHere(state: GameState, content: Content): string[] {
   return activeCompanions(state).filter((id) => state.bonds[id]?.kind !== "prisoner" && ableNow(state, content, id));
+}
+
+/** 계급의 높이 (rank_ladder.level) */
+export function rankLevel(state: GameState, content: Content, id: string): number {
+  return rankOf(content.scenario, state.characters[id]?.rank ?? "")?.level ?? 0;
+}
+
+/** 무리를 이끌 수 있는 곁의 사람: 함께 다니는 사람(동물·끌고 가는 포로 말고)이고 지금 움직일 수 있다 */
+function leadablePeople(state: GameState, content: Content): string[] {
+  return activeCompanions(state).filter((id) => {
+    const c = state.characters[id];
+    return !!c && !isCreature(content, c) && state.bonds?.[id]?.kind !== "prisoner" && ableNow(state, content, id);
+  });
+}
+
+/**
+ * 나선 무리를 이끄는 사람 (12-380, 사용자 결정: 분대원이어도 분대장을 따라 나섰으면 분대장이 이끈다. 같은 계급이면 짬밥으로 GM이 정한다).
+ * id가 주인공이면 주인공이 갈 곳을 정하고, 곁의 사람이면 그 사람이 아는 곳으로 길과 갈 곳을 정한다. why는 GM에게 보일 까닭
+ */
+export function leaderOf(state: GameState, content: Content): { id: string; why: string } {
+  const people = leadablePeople(state, content);
+  if (state.lead && (state.lead.by === state.playerId || people.includes(state.lead.by))) return { id: state.lead.by, why: state.lead.why };
+  const me = state.characters[state.playerId];
+  const mates = people.filter((id) => !!me?.factionId && state.characters[id]?.factionId === me.factionId && ["buddy", "squad"].includes(bondOf(state, content, id)?.kind ?? ""));
+  const top = [...mates].sort((a, b) => rankLevel(state, content, b) - rankLevel(state, content, a) || a.localeCompare(b))[0];
+  if (top && rankLevel(state, content, top) > rankLevel(state, content, state.playerId)) return { id: top, why: "계급이 높다" };
+  return { id: state.playerId, why: people.length ? "주인공보다 계급이 높은 사람이 없다" : "혼자다" };
+}
+
+/** 곁의 사람이 무리를 이끄는가 (주인공이 아니라). 그 사람 id */
+export function npcLeader(state: GameState, content: Content): string | null {
+  const l = leaderOf(state, content).id;
+  return l === state.playerId ? null : l;
+}
+
+/** 무리를 넘겨받을 수 있는 사람: 주인공이거나 곁의 사람 동행 */
+export function canLead(state: GameState, content: Content, id: string): boolean {
+  return id === state.playerId || leadablePeople(state, content).includes(id);
+}
+
+/**
+ * 청해서 동행으로 붙일 수 없는 까닭 (12-380). 받아들일지는 GM이 처지·관계로 정하고, 엔진은 몸·처지만 본다:
+ * 살아 있고 움직일 수 있고 갇히지 않았고, 다른 일(분대 명령·다른 동행)을 맡지 않았고, 주인공을 곁에 두지 않으려는 사람(원수)이 아니다
+ */
+export function joinProblem(state: GameState, content: Content, id: string): string | null {
+  const c = state.characters[id];
+  const name = playerCalls(state, content, id);
+  if (!c || id === state.playerId) return `${id}: 알 수 없는 사람이다.`;
+  if (isCreature(content, c)) return `${name}: 사람이 아니다 (동물은 이야기로 함께 다니게 된다).`;
+  if (!ableNow(state, content, id)) return `${name}: 지금은 함께 다닐 수 없는 몸이나 처지다.`;
+  if (state.squadOrders?.[id]) return `${name}: 맡은 일을 하러 나가 있다.`;
+  if (state.companions.includes(id) || state.bonds?.[id]) return `${name}: 이미 함께 다닌다.`;
+  if (keepsAway(state, content, id)) return `${name}: 당신을 곁에 두려 하지 않는다 (원수).`;
+  return null;
 }

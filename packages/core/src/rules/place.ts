@@ -379,7 +379,9 @@ export function npcKnownZones(state: GameState, content: Content, id: string): s
   if (c.extra?.zone) zones.add(c.extra.zone);
   if (c.factionId) for (const z of Object.keys(state.zones)) if (ownedBy(state, z, c.factionId)) zones.add(z);
   // 길을 아는 넓이 (12-361, 수색대원): 사는 구역에서 이웃 몇 칸까지. 남의 무리 거점은 담 안을 모르니 뺀다
-  const range = content.scenario.occupations.find((o) => o.id === c.occupation?.id)?.knows_range ?? 0;
+  const occ = content.scenario.occupations.find((o) => o.id === c.occupation?.id);
+  // 계급마다 넓이가 다르면 그것 (12-380: 수색대 분대장 이상 3칸)
+  const range = occ?.knows_range_by_rank?.[c.rank] ?? occ?.knows_range ?? 0;
   if (range > 0) {
     const homes = [...new Set([npc?.zone, ...(npc?.roams ?? []), c.extra?.zone].filter((z): z is string => !!z))];
     const seen = new Set(homes);
@@ -427,6 +429,70 @@ export function npcPlaceGuide(state: GameState, content: Content, id: string): {
   const far = unknownToMe.filter((p) => !doorIds.has(p.id)).map((p) => ({ place: p, hint: placeHint(state, content, zone, p.id), direction: directionTo(state, content, from, p.id) }));
   const seen = knows ? [] : places.filter((p) => (state.knownPlaces?.[id] ?? []).includes(`${zone}:${p.id}`));
   return { knows, doors, far, seen };
+}
+
+/** 이 인물이 아는 바깥 구역 하나 (12-380): 지금 구역에서 몇 칸, 첫걸음(이웃 구역과 그리 가는 길의 방위), 그곳의 가게 */
+export type OuterKnown = { zone: string; hops: number; via: string; direction: string | null; shops: string[] };
+
+/**
+ * 이 인물이 아는 바깥 구역 (12-380, 유소진 판: 구시가를 아는 수색 분대장이 "모른다"고 했다). 이 인물이 아는 구역만 지나 닿는 곳,
+ * 가까운 순. 길잡이로 이끌 때 "여기서 서쪽으로 가면 ○○"를 지어내지 않게 카드에 싣는다
+ */
+export function npcOuterZones(state: GameState, content: Content, id: string): OuterKnown[] {
+  const here = state.playerZone;
+  if (!here) return [];
+  const known = new Set(npcKnownZones(state, content, id));
+  const dist = new Map<string, number>([[here, 0]]);
+  const first = new Map<string, string>();
+  const queue = [here];
+  while (queue.length) {
+    const at = queue.shift()!;
+    for (const n of neighbors(content, at)) {
+      if (dist.has(n) || !known.has(n) || !content.locations[n]) continue;
+      dist.set(n, dist.get(at)! + 1);
+      first.set(n, at === here ? n : first.get(at)!);
+      queue.push(n);
+    }
+  }
+  const from = state.playerPlace;
+  return [...dist.entries()]
+    .filter(([z]) => z !== here)
+    .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+    .map(([zone, hops]) => {
+      const via = first.get(zone)!;
+      const road = roadTo(state, content, via);
+      const shops = [...new Set(placesIn(state, content, zone).flatMap((p) => Object.keys(p.shops ?? {})))].map((k) => content.scenario.shops?.kinds[k]?.name ?? k);
+      return { zone, hops, via, direction: road ? directionTo(state, content, from, road.id) : null, shops };
+    });
+}
+
+/**
+ * 이끄는 사람이 아는 장소만 지나 지금 자리에서 to로 가는 가장 짧은 길 (12-380): 다음 칸부터 to까지. 이어지지 않으면 null.
+ * 주인공이 모르는 길은 이 길을 따라 한 칸씩 간다 (갇히는 곳은 지나지 않는다)
+ */
+export function guidePath(state: GameState, content: Content, guide: string, to: string): string[] | null {
+  const zone = state.playerZone;
+  const from = state.playerPlace;
+  if (!zone || !from || from === to) return null;
+  const places = new Map(placesIn(state, content, zone).map((p) => [p.id, p]));
+  const prev = new Map<string, string | null>([[from, null]]);
+  const queue = [from];
+  while (queue.length) {
+    const at = queue.shift()!;
+    for (const n of places.get(at)?.near ?? []) {
+      const p = places.get(n);
+      if (prev.has(n) || !p || p.jail) continue;
+      if (!npcKnowsPlace(state, content, guide, zone, n) && !knowsPlace(state, content, zone, n)) continue;
+      prev.set(n, at);
+      if (n === to) {
+        const path: string[] = [];
+        for (let c: string | null = to; c && c !== from; c = prev.get(c) ?? null) path.unshift(c);
+        return path;
+      }
+      queue.push(n);
+    }
+  }
+  return null;
 }
 
 /** 이 깊이의 장소들 (지금 구역, 가두는 곳 포함) */

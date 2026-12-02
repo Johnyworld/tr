@@ -362,7 +362,7 @@ function bindPrisoner(input: { target: string }, ctx: ToolContext): ToolOutcome 
   const at = track.levels.findIndex((l) => l.id === t.conditions[track.id]);
   if (at < 2 && !subdued(state, content, t.id)) {
     const moves = (rules(content)?.subdue_moves ?? []).map((m) => content.scenario.moves.find((x) => x.id === m)?.label ?? m).join("·");
-    return { ok: false, error: `아직 저항할 힘이 있다. 먼저 쓰러뜨리거나(크게 다치게)${moves ? `, 이 장면에서 그 사람을 상대로 ${moves} 판정을 성공(10+)시켜 제압한` : ""} 뒤 묶는다.` };
+    return { ok: false, error: `아직 저항할 힘이 있다. 먼저 쓰러뜨리거나(크게 다치게)${moves ? `, 이 장면에서 그 사람을 상대로 ${moves} 판정(target이나 check.opponent를 그 사람으로)을 성공(10+)시켜 제압한` : ""} 뒤 묶는다.` };
   }
   store.append({ type: "companion_joined", characterId: t.id, kind: "prisoner" });
   const name = playerCalls(state, content, t.id);
@@ -380,7 +380,7 @@ const ACTIONS = ["bind", "interrogate", "recruit", "release", "ransom", "labor",
 const handlePrisoner = defineTool({
   name: "handle_prisoner",
   description:
-    "포로를 붙잡고 다룬다 (12-55). bind: 쓰러뜨린 사람(장면에 있고 중상 이상)이나 방금 제압한 사람(그 사람을 상대로 맞붙기·위협 같은 제압 판정이 성공)을 묶어 끌고 간다. 우리 무리의 거점에 닿으면 우리 무리의 포로가 되고, 무소속이면 끌고만 다닌다. 죽이는 길이 아니다. " +
+    "포로를 붙잡고 다룬다 (12-55). bind: 쓰러뜨린 사람(장면에 있고 중상 이상)이나 방금 제압한 사람(take_action의 맞붙기·위협 같은 제압 판정에 target이나 check.opponent를 그 사람으로 두고 성공)을 묶어 끌고 간다. 우리 무리의 거점에 닿으면 우리 무리의 포로가 되고, 무소속이면 끌고만 다닌다. 죽이는 길이 아니다. " +
     "나머지는 우리 무리가 여기 가둔 포로(GM 상태의 '우리 무리가 여기 가둔 포로')나 끌고 다니는 포로에게: " +
     "interrogate 심문 (approach: 위협이나 교섭 스킬, 그 사람이 아는 것에서 시스템이 고른다), recruit 회유 (우리 무리로), release 풀어 준다, " +
     "ransom 몸값·맞교환 (그 무리에 우리 사람이 갇혀 있으면 맞바꾼다), labor 노역에 부린다/그만 부린다. " +

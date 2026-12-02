@@ -97,7 +97,8 @@ describe("무소속 자유 시나리오 자동 플레이 (실제 콘텐츠)", ()
     let joined = 0;
     // 무리에 드는 판은 열에 한두 판이라 씨앗을 스물로 (12-206: 감염 굴림이 바뀌어 씨앗 1이 들지 않게 됐다. 12-269: 경보 쉬기·주인 없는 땅 규칙으로 붙잡혀 회유당하는 판이 줄어 열두 판에 0, 스무 판에 2)
     // 12-320: 첫날 정찰·순찰로 난수 순서가 바뀌어 스무 판에 0 (마흔 판에 3, 씨앗 27·29·30) → 서른 판
-    for (let seed = 1; seed <= 30; seed++) {
+    // 12-376: 담 문 지키는 무리의 담 안에 떠돌이가 그냥 들지 못하고(자동 플레이는 문지기와 말하지 않는다) 잠이 덜 끊겨 서른 판에 0 (예순 판에 3, 씨앗 41·54·59) → 예순 판
+    for (let seed = 1; seed <= 60; seed++) {
       const m = new WorldManager({ savesDir: mkdtempSync(join(tmpdir(), "trpg-auto-")), content, rngFactory: () => createSeededRng(seed) });
       const role = buildCustomRole(content, {
         faction: null, rank: "loner", title: "떠돌이", location: "old_town", kit: "wanderer", skills: { scavenge: 1, survival: 1 }, age: 30, opening: "폐허에서 눈을 뜬다.", background: [],

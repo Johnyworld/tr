@@ -1,3 +1,4 @@
+import { gateClosedTo } from "../rules/admission.ts";
 import { admissionOf } from "../rules/admission.ts";
 import { baseOfNow } from "../rules/home.ts";
 import { isIncapacitated } from "../engine/body.ts";
@@ -20,7 +21,7 @@ import type { GameWorld } from "../world/world.ts";
 import { learned } from "../rules/skill.ts";
 import { needItem } from "../rules/needs.ts";
 import { ignitionFor } from "../engine/climate.ts";
-import {nearby, fireLitHere, currentPlace, knowsPlace, placesIn, roadsIn, unknownDoors, doorNumber } from "../rules/place.ts";
+import {nearby, depthAt, fireLitHere, currentPlace, knowsPlace, placesIn, roadsIn, unknownDoors, doorNumber } from "../rules/place.ts";
 
 /**
  * 랜덤 자동 플레이 (기획서 17: 막힘과 밸런스 점검). LLM 없이 tool만 무작위로 부른다.
@@ -386,7 +387,9 @@ export function autoplay(world: GameWorld, content: Content, rng: Rng, turns: nu
       const survival = moves.find((m) => m.id === content.scenario.foraging?.move);
       let act: Record<string, unknown> | null = null;
       // 적 땅에서는 돌아다니지 않는다 (들킬 일만 는다)
-      const walk = !s.infiltration && !s.exploration && !s.activeStorylet && !hostileLand(s, content, s.playerZone) && rng() < 0.35 ? walkTarget(s, content, rng) : null;
+      const walk0 = !s.infiltration && !s.exploration && !s.activeStorylet && !hostileLand(s, content, s.playerZone) && rng() < 0.35 ? walkTarget(s, content, rng) : null;
+      // 담 문을 지키는 무리의 담 안에는 식구·손님이 아니면 들지 않는다 (12-376)
+      const walk = walk0 && gateClosedTo(s, content, depthAt(s, content), depthAt(s, content, pathTo(world, walk0)[0] ?? walk0)) ? null : walk0;
       if (cure && infection && shown(infection.track) > 0) act = { intent: "혈청을 맞는다", use_item: cure };
       else if (hunger && shown(hunger) > 0 && usable(hunger).length && rng() < 0.7) act = { intent: "먹는다", use_item: usable(hunger)[0] };
       else if (thirst && shown(thirst) > 0 && usable(thirst).length && rng() < 0.7) act = { intent: "물병을 마신다", use_item: usable(thirst)[0] };

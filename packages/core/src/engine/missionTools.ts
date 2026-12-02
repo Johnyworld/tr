@@ -188,7 +188,7 @@ const assignMission = defineTool({
     if (!commander) return { ok: false, error: "임무를 내릴 상관이 없습니다." };
     if (!meetHere(ctx, commander.id)) {
       const where = whereLabel(state, ctx.content, commander.id);
-      return { ok: false, error: `임무는 상관(${commander.name})이 직접 내린다. ${where ? `지금 ${where}. ` : ""}그곳으로 가거나 npc_presence로 들인다.` };
+      return { ok: false, error: `임무는 상관(${commander.name})이 직접 내린다. ${where ? `지금 ${where}. ` : ""}같은 구역에 있으면 npc_presence로 들이고, 다른 구역이면 그곳으로 간다.` };
     }
     const current = activeMissionOf(state.missions, player.id);
     if (current) return { ok: false, error: `이미 수행 중인 임무가 있습니다: ${current.title}` };
@@ -299,7 +299,7 @@ const reportMission = defineTool({
     const giver = state.characters[mission.giverId];
     if (!giver || !meetHere(ctx, giver.id)) {
       const where = giver ? whereLabel(state, ctx.content, giver.id) : null;
-      return { ok: false, error: `보고는 임무를 준 ${giver?.name ?? "상관"}에게 직접 한다. ${where ? `지금 ${where}. ` : ""}그곳으로 가거나 npc_presence로 들인다.` };
+      return { ok: false, error: `보고는 임무를 준 ${giver?.name ?? "상관"}에게 직접 한다. ${where ? `지금 ${where}. ` : ""}같은 구역에 있으면 npc_presence로 들이고, 다른 구역이면 그곳으로 간다.` };
     }
 
     // 찾아오기 (플레이 테스트 11): 지닌 물건 가운데 그 자원에 속하는 것을 상관에게 건넨다. 모자라면 건네지 않고 미충족

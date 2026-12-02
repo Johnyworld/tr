@@ -112,7 +112,8 @@ export function issueOutfit(ctx: ToolContext): string | null {
     given.push(`${nameOf(content, id)} ×${qty}`);
   }
   if (!given.length && !short.length) return null;
-  return [given.length ? `나서기 전에 무리가 채비로 ${josa(given.join(", "), "을/를")} 챙겨 줬다 (돌려주지 않아도 된다).` : "", short.length ? `무리 창고가 모자라 ${josa(short.join(", "), "은/는")} 받지 못했다.` : ""].filter(Boolean).join(" ");
+  // 누가 건네는지 서술하게 한다 (12-383, 되돌린 유소진 판: 손전등이 말없이 소지품에만 들어왔다)
+  return [given.length ? `나서기 전에 무리가 채비로 ${josa(given.join(", "), "을/를")} 챙겨 줬다 (돌려주지 않아도 된다). 곁의 사람이나 창고지기가 건네는 모습을 한두 문장으로 서술한다 (장부·서명 같은 절차를 지어내지 않는다).` : "", short.length ? `무리 창고가 모자라 ${josa(short.join(", "), "은/는")} 받지 못했다.` : ""].filter(Boolean).join(" ");
 }
 
 /** 임무가 끝날 때: 빌린 것을 거둬들인다. 잃어버린 무기가 있으면 공적이 깎인다 */

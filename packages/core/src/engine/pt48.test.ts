@@ -128,6 +128,24 @@ describe("PT48 설계 결정 (12-376)", () => {
   });
 });
 
+describe("여러 칸 지나가기 (12-376)", () => {
+  it("지나는 칸에 감염체가 있으면 그 칸에서 멈춘다", () => {
+    const w = world("role_a_grunt");
+    w.ctx().store.append({ type: "place_moved", from: w.state().playerPlace, to: "to_old_town" });
+    const sp = w.executeTool("spawn_extra", { template: "infected_hungry", label: "둘레길의 감염체", gender: null, age: null });
+    expect(sp.ok, sp.ok ? "" : sp.error).toBe(true);
+    const ex = w.state().scene.present.find((id) => w.state().characters[id]?.extra?.label === "둘레길의 감염체")!;
+    w.ctx().store.append({ type: "npc_left", npcId: ex });
+    w.ctx().store.append({ type: "extra_rehomed", characterId: ex, zone: w.state().playerZone!, place: "wall_path" });
+    const t = w.state().time;
+    const r = w.executeTool("take_action", { ...NO_ACTION, intent: "막사로 간다", place_to: "barracks" });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(w.state().playerPlace).toBe("wall_path");
+    expect(r.ok ? r.resultText : "").toContain("멈췄다");
+    expect(w.state().time - t).toBe(5);
+  });
+});
+
 describe("추위 (12-376)", () => {
   it("바깥에서 추위가 위험(무력화) 바로 앞 단계에 닿을 때를 알아챈다. 지붕 아래·이미 그 단계면 아니다", () => {
     const w = world("role_l_wanderer");

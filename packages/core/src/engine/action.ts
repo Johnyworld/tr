@@ -79,7 +79,7 @@ import { bleedFromHarm, staunch, woundKind } from "./bleeding.ts";
 import { scarFromHarm } from "./scars.ts";
 import { createStoryletCheck, endActiveStorylet, resolveStorylet, storyTitle } from "./storyletTools.ts";
 import { slotOpensBetween } from "../rules/storySlot.ts";
-import { choiceAvailable, storyletOf } from "../story/storylets.ts";
+import { choiceAvailable, eligibleStorylets, storyletAllowed, storyletOf, storyletWindow } from "../story/storylets.ts";
 import { recordDeath } from "./succession.ts";
 import { incapacitatingSymptom } from "../scenario/scenario.ts";
 import { heldCount, takeOut, withBags } from "../rules/bags.ts";
@@ -439,6 +439,23 @@ export const PLACE_MOVE_MINUTES = 5;
  * 같은 구역 안의 장소로 옮긴다 (공통 규칙 15). along: 동행 말고 함께 가는 장면의 인물 (comesAlong).
  * 바닥의 물건은 장소마다 남는다. 돌려줄 한 줄
  */
+/**
+ * 여러 칸을 지나가다 멈출 일이 지금 칸에 있는가 (12-376 사용자 결정): 이 칸에 묶인 이야기(when.places·place_kinds)가 지금 열릴 수 있거나,
+ * 이 칸에 맞설 감염체가 있다. 구역 어디서나 열리는 이야기는 도착한 곳에서 열리니 멈추지 않는다
+ */
+function somethingHere(ctx: ToolContext): boolean {
+  const { content } = ctx;
+  const state = ctx.store.getState();
+  const place = currentPlace(state, content)?.id;
+  if (!place) return false;
+  const threat = Object.values(state.characters).some((c) => !c.dead && !state.companions.includes(c.id) && isInfected(content, c) && whereIs(state, content, c.id)?.zone === state.playerZone && whereIs(state, content, c.id)?.place === place);
+  if (threat) return true;
+  if (state.activeStorylet) return false;
+  const window = storyletWindow(state, content, state.time);
+  if (window === "closed") return false;
+  return eligibleStorylets(state, content).some((st) => (!!st.when.places?.length || !!st.when.place_kinds?.length) && storyletAllowed(state, content, st, window, state.time));
+}
+
 function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved: readonly string[] = [], pending: readonly string[] = [], walking: readonly string[] = [], passing: readonly Place[] = []): string {
   const { store, content } = ctx;
   const s0 = store.getState();
@@ -452,21 +469,34 @@ function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved
   const bound = along.filter((id) => !involved.includes(id) && !s0.companions.includes(id));
   // 모르던 곳에 들어서면 그곳이 무엇인지 알게 된다 (설계 목록 C-1)
   const fresh = !!to && !knowsPlace(s0, content, s0.playerZone, to.id);
-  // 가운데 칸을 하나씩 지나간다 (12-376): 지나간 곳으로 남는다
-  for (const p of passing) movePlayer(ctx, { zone: s0.playerZone!, place: p.id }, "walk", { with: along, walking });
-  movePlayer(ctx, { zone: s0.playerZone!, place: to?.id ?? null }, "walk", { with: along, walking });
-  // 이웃 장소 5분, 한 칸 더 멀 때마다 5분 (장소 개편)
-  const steps = stepsBetween(s0, content, from, to?.id ?? null);
+  // 가운데 칸을 하나씩 지나간다 (12-376): 지나간 곳으로 남는다. 지나는 칸에 일이 생기면(그 자리의 이야기, 위협) 그 칸에서 멈춘다
+  let stoppedAt: Place | null = null;
+  let walked = 0;
+  for (const p of passing) {
+    movePlayer(ctx, { zone: s0.playerZone!, place: p.id }, "walk", { with: along, walking });
+    walked++;
+    if (somethingHere(ctx)) {
+      stoppedAt = p;
+      break;
+    }
+  }
+  if (!stoppedAt) movePlayer(ctx, { zone: s0.playerZone!, place: to?.id ?? null }, "walk", { with: along, walking });
+  // 이웃 장소 5분, 한 칸 더 멀 때마다 5분 (장소 개편). 도중에 멈췄으면 걸은 칸만큼
+  const steps = stoppedAt ? walked : stepsBetween(s0, content, from, to?.id ?? null);
   const minutes = PLACE_MOVE_MINUTES * (Number.isFinite(steps) ? Math.max(1, steps) : 1);
   store.append({ type: "time_advanced", activity: "brief", from: store.getState().time, to: store.getState().time + minutes });
   const s = store.getState();
   const calls = (ids: string[]) => ids.map((id) => `${playerCalls(s, content, id)}(${id})`).join(", ");
-  const people = to ? peopleAt(s, content, s.playerZone, to.id) : [];
-  const through = passing.length ? `${josa(passing.map((p) => p.name).join(" → "), "을/를")} 지나 ` : "";
-  const where = to ? `${through}${josa(to.name, "으로/로")} 옮겼다 (${to.indoor ? "실내" : "바깥"}${to.road ? ", 길" : ""}, ${minutes}분).` : `옮겼다 (${minutes}분).`;
+  const endPlace = stoppedAt ?? to;
+  const people = endPlace ? peopleAt(s, content, s.playerZone, endPlace.id) : [];
+  const passed = stoppedAt ? passing.slice(0, walked - 1) : passing;
+  const through = passed.length ? `${josa(passed.map((p) => p.name).join(" → "), "을/를")} 지나 ` : "";
+  const where = stoppedAt
+    ? `${to ? josa(to.name, "으로/로") : "그리로"} 가던 길에 ${through}${stoppedAt.name}에서 멈췄다: 무언가 눈에 띈다 (${stoppedAt.indoor ? "실내" : "바깥"}, ${minutes}분). 계속 가려면 다시 place_to.`
+    : to ? `${through}${josa(to.name, "으로/로")} 옮겼다 (${to.indoor ? "실내" : "바깥"}${to.road ? ", 길" : ""}, ${minutes}분).` : `옮겼다 (${minutes}분).`;
   return [
     where,
-    fresh && to ? `처음 들어선 곳이다: ${to.id} ${to.name}${to.description ? ` (${to.description})` : ""}. 이제 이곳을 안다.` : "",
+    fresh && to && !stoppedAt ? `처음 들어선 곳이다: ${to.id} ${to.name}${to.description ? ` (${to.description})` : ""}. 이제 이곳을 안다.` : "",
     mates.length ? `동행도 함께 왔다: ${calls(mates)}.` : "",
     along.some((id) => !bound.includes(id) && !s0.companions.includes(id)) ? `함께 왔다: ${calls(along.filter((id) => !bound.includes(id) && !s0.companions.includes(id)))}.` : "",
     bound.length ? `${calls(bound)}도 그곳으로 가던 참이라 같이 왔다.` : "",

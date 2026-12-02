@@ -93,13 +93,33 @@ export function companionKnows(state: GameState, content: Content, trick: string
   return activeCompanions(state).some((id) => learnedTricks(state, content, id).some((t) => t.id === trick));
 }
 
-/** 목적 동행의 끝나는 조건을 사람이 읽는 말로 */
-export function describeUntil(content: Content, until: Bond["until"]): string {
+/** 끝나는 조건의 곳 이름: 장소가 있으면 장소, 다른 구역이면 "구역의 장소" (PT51 c: until_place가 구역 이름으로 나왔다) */
+function untilSpot(content: Content, until: NonNullable<Bond["until"]>, state?: GameState): string | null {
+  const zone = until.zone ? content.locations[until.zone]?.name ?? until.zone : null;
+  const place = until.place && state ? placeById(state, content, until.place, until.zone ?? state.playerZone)?.name ?? null : null;
+  if (place) return zone && until.zone !== state?.playerZone ? `${zone}의 ${place}` : place;
+  return zone;
+}
+
+/** 목적 동행의 끝나는 조건을 사람이 읽는 말로 ("○○에 닿을 때까지") */
+export function describeUntil(content: Content, until: Bond["until"], state?: GameState): string {
   if (!until) return "";
   const parts: string[] = [];
-  if (until.zone) parts.push(`${content.locations[until.zone]?.name ?? until.zone}에 닿을 때까지`);
+  const spot = untilSpot(content, until, state);
+  if (spot) parts.push(`${spot}에 닿을 때까지`);
   if (until.at !== undefined) parts.push(`${formatTime(until.at)}까지`);
   if (until.flag) parts.push("함께 하기로 한 일을 마칠 때까지");
+  return parts.join(" 또는 ");
+}
+
+/** 헤어지는 때를 "○○에 닿으면", "○시에"로 (PT51: "닿을 때까지 헤어진다"가 뒤집혀 읽혔다) */
+export function untilWhen(content: Content, until: Bond["until"], state?: GameState): string {
+  if (!until) return "";
+  const parts: string[] = [];
+  const spot = untilSpot(content, until, state);
+  if (spot) parts.push(`${spot}에 닿으면`);
+  if (until.at !== undefined) parts.push(`${formatTime(until.at)}에`);
+  if (until.flag) parts.push("함께 하기로 한 일을 마치면");
   return parts.join(" 또는 ");
 }
 
@@ -145,7 +165,7 @@ export function describeCompanions(state: GameState, content: Content): string {
         .map(([m, v]) => `${content.scenario.moves.find((x) => x.id === m)?.label ?? m} +${v}`)
         .join(", ");
       const bond = bondOf(state, content, id);
-      const why = bond ? bondLabel(bond) + (bond.why ? ` (${bond.why})` : "") + (bond.kind === "purpose" && bond.until ? ` (${describeUntil(content, bond.until)})` : "") : "";
+      const why = bond ? bondLabel(bond) + (bond.why ? ` (${bond.why})` : "") + (bond.kind === "purpose" && bond.until ? ` (${describeUntil(content, bond.until, state)})` : "") + (bond.helps === false ? " · 따라오기만 (돕지 않는다)" : "") : "";
       return `${name(id)} (${id})${why ? ` · ${why}` : ""}${bonus ? ` · 함께 있으면 ${bonus}` : ""}${describeTricks(state, content, id)}`;
     });
     lines.push(`동행 (구역을 옮겨도 따라온다. 잠시 떼어 놓거나 헤어지면 companion_part): ${items.join(", ")}`);

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { isCreature, templateKind } from "../game/kinds.ts";
 import type { RoleContent } from "../content/schemas.ts";
 import { playerCalls } from "../game/acquaintance.ts";
-import { activeCompanions, bondOf, describeUntil } from "../game/companions.ts";
+import { activeCompanions, bondOf, describeUntil, untilWhen } from "../game/companions.ts";
 import { NEUTRAL_RELATION } from "../game/reputation.ts";
 import type { Bond, GameState } from "../game/state.ts";
 import { formatTime } from "../rules/time.ts";
@@ -122,7 +122,7 @@ export function runCompanions(ctx: ToolContext): ToolDisplayEvent[] {
         store.append({ type: "companion_left", characterId: id, reason: "헤어지기로 한 곳에 닿았다" });
         rehomeHere(ctx, id);
       } else leaveScene(store, id, "헤어지기로 한 때가 됐다");
-      out.push(note(name, "leave", `${josa(name, "과/와")} 헤어지기로 한 때가 됐다 (${describeUntil(content, bond.until)}). 헤어지는 장면을 짧게 서술한다.`));
+      out.push(note(name, "leave", `${josa(name, "과/와")} 헤어지기로 한 때가 됐다 (${untilWhen(content, bond.until, state)} 헤어지기로 했다). 헤어지는 장면을 짧게 서술한다.`));
       continue;
     }
     const lean = rel.trust + rel.affection >= STAY_AT ? "stay" : "leave";
@@ -393,7 +393,9 @@ function joinAsked(ctx: ToolContext, target: string, why: string, bond: Exclude<
       ? "헤어지기로 할 때까지 계속 함께 다닌다."
       : home
         ? "우리 거점에 돌아오면 자기 자리로 돌아간다."
-        : `${describeUntil(content, bond.until)} ${bond.quiet || bond.kind === "buddy" ? "헤어진다." : "함께 가고 그때 갈림길이다."}`;
+        : bond.quiet || bond.kind === "buddy"
+          ? `${untilWhen(content, bond.until, state)} 헤어진다.`
+          : `${describeUntil(content, bond.until, state)} 함께 가고 그때 갈림길이다.`;
   const lead = leaderOf(state, content);
   const leadLine = lead.id === state.playerId
     ? "주인공이 이끈다: 갈 곳은 플레이어가 정한다."

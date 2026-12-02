@@ -419,5 +419,31 @@ describe("헤어지는 때와 돕는가 (12-387)", () => {
     withLeader(w);
     expect(helpsMe(w.state(), content, LEADER)).toBe(true);
   });
-});
 
+  it("헤어지는 때는 장소 이름으로, '닿으면 헤어진다'로 읽힌다. 따라오기만 하는 사람은 동행 줄에 나온다 (PT51)", () => {
+    const w = world();
+    const me = w.state().characters[w.state().playerId]!;
+    const stranger = Object.values(w.state().characters).find((c) => content.npcs[c.id] && c.factionId && c.factionId !== me.factionId && !c.dead)!;
+    w.ctx().store.append({ type: "npc_entered", npcId: stranger.id });
+    const here = currentPlace(w.state(), content)!;
+    const next = here.near[0]!;
+    const nextName = placesIn(w.state(), content, w.state().playerZone).find((p) => p.id === next)!.name;
+    const r = w.executeTool("pair_up", { target: stranger.id, accept: true, why: "바래다준다", parts_at: "arrive", until_place: next });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(text(r)).toContain(`${nextName}에 닿으면 헤어진다`);
+    expect(text(r)).not.toContain("때까지 헤어진다");
+    const status = describePlayerState(w.state(), content);
+    expect(status).toContain(`${nextName}에 닿을 때까지`);
+    expect(status).toContain("따라오기만");
+  });
+
+  it("with 거절문은 with로 옮길 수 있는 넷을 다 말한다 (PT51)", () => {
+    const w = world();
+    w.ctx().store.append({ type: "npc_entered", npcId: LEADER });
+    const next = currentPlace(w.state(), content)!.near[0]!;
+    const r = w.executeTool("take_action", act({ place_to: next, with: [LEADER] }));
+    expect(r.ok).toBe(false);
+    expect(text(r)).toContain("옮겨 가는 곳에 이미 있는 사람");
+    expect(text(r)).toContain("판정을 건 이동");
+  });
+});

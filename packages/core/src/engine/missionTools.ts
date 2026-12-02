@@ -576,7 +576,7 @@ function releaseWalkers(ctx: ToolContext): string[] {
   if (!walkers.length) return [];
   ctx.store.append({ type: "walkers_released" });
   const names = walkers.map((id) => playerCalls(state, ctx.content, id)).join(", ");
-  return [`임무로 함께 다니던 ${josa(names, "은/는")} 이제 따라다니지 않는다 (지금은 장면에 남아 있다. 자리를 옮기면 따라오지 않고, 데려가려면 with).`];
+  return [`임무로 함께 다니던 ${josa(names, "은/는")} 이제 따라다니지 않는다 (지금은 장면에 남아 있다. 자리를 옮기면 따라오지 않고, 데려가려면 pair_up).`];
 }
 
 /** 바깥 일에서 돌아온 사람을 맞는 마음 (12-364): 시나리오의 outside_regard + 무리의 결. 바깥 일이 아니거나 글이 없으면 빈 글 */

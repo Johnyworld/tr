@@ -664,10 +664,10 @@ export function buildPlayerView(state: GameState, content: Content): PlayerView 
         : bond?.crossroads
           ? "갈림길"
           : bond?.kind === "purpose" && bond.until
-            ? describeUntil(content, bond.until)
+            ? describeUntil(content, bond.until, state)
             : null;
       const c = state.characters[id];
-      return { id, name: playerCalls(state, content, id), bondLabel: bond ? bondLabel(bond) : "", note, apart: !!apart, states: c ? symptomViews(scenario, c) : [] };
+      return { id, name: playerCalls(state, content, id), bondLabel: bond ? bondLabel(bond) + (bond.helps === false ? " · 따라오기만" : "") : "", note, apart: !!apart, states: c ? symptomViews(scenario, c) : [] };
     }),
     debts: Object.entries(player.debts ?? {}).map(([f, n]) => ({ name: content.factions[f]?.name ?? f, amount: n })),
     resolve: resolveLine(state, content),

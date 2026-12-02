@@ -526,7 +526,7 @@ function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved
     mates.length ? `동행도 함께 왔다: ${calls(mates)}.` : "",
     along.some((id) => !bound.includes(id) && !s0.companions.includes(id)) ? `함께 왔다: ${calls(along.filter((id) => !bound.includes(id) && !s0.companions.includes(id)))}.` : "",
     bound.length ? `${calls(bound)}도 그곳으로 가던 참이라 같이 왔다.` : "",
-    left.length ? `원래 자리에 남았다: ${calls(left)} (함께 데려가려면 with).` : "",
+    left.length ? `원래 자리에 남았다: ${calls(left)} (함께 데려가려면 pair_up으로 동행을 붙인다. 업어 가는 사람·포로만 with).` : "",
     // 막 들어선 자리에 둔 물건은 그 자리에 남는다 (돌아갈 수 있게 알린다)
     ground && from ? `바닥에 둔 물건은 그 자리에 남았다 (다시 가려면 place_to: ${from}).` : "",
     people.length ? `지금 이곳에 있을 사람: ${calls(people)} (장면에 들이려면 npc_presence).` : "",
@@ -981,7 +981,7 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     if (walker) {
       return {
         ok: false,
-        error: `${josa(`${playerCalls(start, content, walker)}(${walker})`, "은/는")} 동행이 아니다. 같이 움직이는 사람은 동행으로 붙인다: pair_up {target: "${walker}", accept: true, why, parts_at} (헤어지는 때: arrive 도착하면 + until_zone·until_place, 바래다주기도 이것 / home / mission / hours + for_hours / goal / stay). with로 옮기는 것은 업어 가는 사람·포로뿐이다 (시간은 흐르지 않았다).`,
+        error: `${josa(`${playerCalls(start, content, walker)}(${walker})`, "은/는")} 동행이 아니다. 같이 움직이는 사람은 동행으로 붙인다: pair_up {target: "${walker}", accept: true, why, parts_at} (헤어지는 때: arrive 도착하면 + until_zone·until_place, 바래다주기도 이것 / home / mission / hours + for_hours / goal / stay). 이동의 with에 넣는 것은 넷뿐이다: 업어 가는 사람(스스로 못 걷는 사람), 포로, 옮겨 가는 곳에 이미 있는 사람, 판정을 건 이동(물러나기·달아나기)의 일행 (시간은 흐르지 않았다).`,
       };
     }
   }
@@ -1745,7 +1745,7 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     const leftBehind = start.scene.present.filter((id) => !alongZone.includes(id) && !start.companions.includes(id)).length > 0;
     // 함께 달아나 갇힌 곳에서 꺼내 온 사람 (공통 규칙 1 welcomeRescued, 설계 목록 2-12)
     const rescued = escapeAttempt ? alongZone.filter((id) => !!heldOf(start.characters[id]) && !heldOf(store.getState().characters[id])) : [];
-    lines.push(`${content.locations[input.move_to]?.name ?? input.move_to}에 도착했다.${came.length ? ` 동행(${came.join(", ")})은 함께 왔다.` : ""}${brought.length ? ` 함께 데려왔다: ${brought.join(", ")}${escapeAttempt ? " (함께 달아났다)" : ""}.` : ""}${repelled.length ? ` 뒤를 쫓던 ${repelled.map((id) => playerCalls(store.getState(), content, id)).join(", ")}${josa(playerCalls(store.getState(), content, repelled.at(-1)!), "은/는").slice(playerCalls(store.getState(), content, repelled.at(-1)!).length)} 거점의 보초들이 뛰어나오자 물러갔다 (맞붙음이 끝났다).` : ""}${chasing.length ? ` 달아나지 못하고 쫓아왔다: ${chasing.map((id) => playerCalls(store.getState(), content, id)).join(", ")} (도착한 자리에서 맞붙음이 이어진다).` : ""}${leftBehind ? " 그 밖에 함께 있던 인물은 따라오지 않는다 (데려가려면 with, 같이 왔다면 npc_presence로 다시 등장시킨다)." : ""}`);
+    lines.push(`${content.locations[input.move_to]?.name ?? input.move_to}에 도착했다.${came.length ? ` 동행(${came.join(", ")})은 함께 왔다.` : ""}${brought.length ? ` 함께 데려왔다: ${brought.join(", ")}${escapeAttempt ? " (함께 달아났다)" : ""}.` : ""}${repelled.length ? ` 뒤를 쫓던 ${repelled.map((id) => playerCalls(store.getState(), content, id)).join(", ")}${josa(playerCalls(store.getState(), content, repelled.at(-1)!), "은/는").slice(playerCalls(store.getState(), content, repelled.at(-1)!).length)} 거점의 보초들이 뛰어나오자 물러갔다 (맞붙음이 끝났다).` : ""}${chasing.length ? ` 달아나지 못하고 쫓아왔다: ${chasing.map((id) => playerCalls(store.getState(), content, id)).join(", ")} (도착한 자리에서 맞붙음이 이어진다).` : ""}${leftBehind ? " 그 밖에 함께 있던 인물은 따라오지 않는다 (데려가려면 pair_up으로 동행을 붙인다. 같이 왔다면 npc_presence로 다시 등장시킨다)." : ""}`);
     lines.push(...welcomeRescued(ctx, rescued));
     if (rideUsed) {
       lines.push(`${josa(rideUsed.name, "을/를")} 타고 왔다.${rideUsed.noise ? " 엔진 소리가 구역에 울렸다. 몇 시간 안에 무언가 몰려들 수 있다." : ""}`);

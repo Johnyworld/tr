@@ -25,6 +25,14 @@ import { squadMembers } from "../engine/command.ts";
 import { keepsAway } from "./crossed.ts";
 import { playerCalls } from "../game/acquaintance.ts";
 
+/**
+ * 돕는 동행인가 (12-387, 사용자 결정): 따라오기만 하기로 한 동행(bond.helps false, 무리 밖에서 청한 사람의 기본)은 판정을 돕거나 함께 싸우거나
+ * 대신 맞거나 지혈하지 않는다. 이번 행동에 with로 함께한 사람은 그 행동만 돕는다
+ */
+export function helpsMe(state: GameState, content: Content, id: string): boolean {
+  return bondOf(state, content, id)?.helps !== false;
+}
+
 /** 곁에 있는 동행 (함께 다니고 지금 장면에 있는 사람·동물) */
 export function companionsHere(state: GameState): string[] {
   return activeCompanions(state).filter((id) => state.scene.present.includes(id));
@@ -59,7 +67,7 @@ export function helperFor(state: GameState, content: Content, move: string, alli
   // 돕는 사람은 그 일을 함께하는 사람만: with와 곁의 동행 (설계 목록 4-1, PT19·PT20: 같은 장소에 있기만 한 사람·시키지 않은 동행이 도왔다).
   // 몰래 하는 일(시나리오의 은밀)은 시킨 사람(with)만. 움직일 수 없는 사람은 돕지 않는다
   const stealthy = move === content.scenario.move_roles.stealth;
-  const mates = stealthy ? [] : companyHere(state, content).filter((id) => state.scene.present.includes(id) && !isCreature(content, state.characters[id]));
+  const mates = stealthy ? [] : companyHere(state, content).filter((id) => state.scene.present.includes(id) && !isCreature(content, state.characters[id]) && helpsMe(state, content, id));
   for (const id of [...new Set([...mates, ...withHere])].filter((id) => !out.has(id) && ableNow(state, content, id))) {
     const skill = effectiveSkill(content, state.characters[id]!, move);
     if (skill >= 1 && (!best || skill > best.skill)) best = { id, skill };
@@ -76,7 +84,7 @@ export function helperFor(state: GameState, content: Content, move: string, alli
  */
 export function fightingAllies(state: GameState, content: Content, allies: readonly string[] = [], exclude: readonly (string | null | undefined)[] = []): string[] {
   const out = new Set(exclude.filter((x): x is string => !!x));
-  return [...new Set([...activeCompanions(state), ...allies])].filter((id) => id !== state.playerId && !out.has(id) && state.scene.present.includes(id) && ableNow(state, content, id) && state.bonds[id]?.kind !== "prisoner");
+  return [...new Set([...activeCompanions(state).filter((id) => helpsMe(state, content, id)), ...allies])].filter((id) => id !== state.playerId && !out.has(id) && state.scene.present.includes(id) && ableNow(state, content, id) && state.bonds[id]?.kind !== "prisoner");
 }
 
 /**
@@ -89,7 +97,7 @@ export function staunchHelper(state: GameState, content: Content, bleeder: strin
   if (!me) return null;
   const id = [...activeCompanions(state), ...state.scene.present].find((h) => {
     const x = state.characters[h];
-    return !!x && h !== bleeder && !x.dead && !heldOf(x) && !isCreature(content, x) && !incapacitatingSymptom(content.scenario, x) && (activeCompanions(state).includes(h) || (!!me.factionId && x.factionId === me.factionId));
+    return !!x && h !== bleeder && !x.dead && !heldOf(x) && !isCreature(content, x) && !incapacitatingSymptom(content.scenario, x) && ((activeCompanions(state).includes(h) && helpsMe(state, content, h)) || (!!me.factionId && x.factionId === me.factionId));
   });
   if (!id) return null;
   return { id, blocked: !!state.battle || threatInScene(state, content).length > 0 };
@@ -105,7 +113,7 @@ export function shareHarmWith(state: GameState, content: Content): string | null
   const mine = state.characters[state.playerId]?.factionId ?? null;
   const side = state.scene.present.filter((id) => {
     const c = state.characters[id];
-    return !!c && !isCreature(content, c) && ableNow(state, content, id) && (activeCompanions(state).includes(id) || (!!mine && c.factionId === mine));
+    return !!c && !isCreature(content, c) && ableNow(state, content, id) && ((activeCompanions(state).includes(id) && helpsMe(state, content, id)) || (!!mine && c.factionId === mine));
   });
   for (const id of side) {
     const at = track.levels.findIndex((l) => l.id === state.characters[id]!.conditions[track.id]);

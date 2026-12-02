@@ -96,7 +96,7 @@ import type { GameState } from "../game/state.ts";
 import type { Content } from "../content/schemas.ts";
 import { hurtResentment, reduceHarm, wrongedResentment } from "../rules/damage.ts";
 import { enterScene } from "./extras.ts";
-import {searchSpot, guidePath, npcKnowsPlace, npcKnownZones, knownPath, depthAt, zoneOf, comesAlong, undecidedWalkers, pursuers, directionTo, knowsZone, roadTo, currentPlace, nearestRoad, peopleAt, placeById, placeChoices, resolvePlace, unknownDoors, doorLabel, knowsPlace, stepsBetween, whereIs, npcPlaceAt, type Place, whereLabel, arrivalPlace, movePlayer } from "../rules/place.ts";
+import {searchSpot, guidePath, npcKnowsPlace, npcKnownZones, knownPath, depthAt, zoneOf, comesAlong, walksOnOwn, pursuers, directionTo, knowsZone, roadTo, currentPlace, nearestRoad, peopleAt, placeById, placeChoices, resolvePlace, unknownDoors, doorLabel, knowsPlace, stepsBetween, whereIs, npcPlaceAt, type Place, whereLabel, arrivalPlace, movePlayer } from "../rules/place.ts";
 
 /**
  * 턴 진행의 유일한 입구 (기획서 11.6 take_action). 두 플레이 모드가 같은 함수를 쓴다.
@@ -270,11 +270,11 @@ export function createTakeActionSchema(s: Scenario) {
     with: z
       .array(z.string())
       .default([])
-      .describe("이번 행동을 함께하는 장면의 인물 id (같이 숨는 사람, 같이 싸우는 사람, 업거나 부축해 데려가는 사람, 같이 걷는 사람). target은 행동을 하는 대상이고, with는 곁에서 함께하는 사람이다. with의 사람은 맞서는 상대가 되지 않고, 그 일을 잘하면 판정을 돕고(+1, 한 사람), place_to·move_to와 함께면 같이 옮겨 간다. 동행·분대는 넣지 않아도 내 편이다. 아니면 []"),
+      .describe("이번 행동을 함께하는 장면의 인물 id (같이 숨는 사람, 같이 싸우는 사람, 업어 가는 사람). target은 행동을 하는 대상이고, with는 곁에서 함께하는 사람이다. with의 사람은 맞서는 상대가 되지 않고, 그 일을 잘하면 판정을 돕는다(+1, 한 사람). place_to·move_to에서 with로 옮기는 것은 업어 가는 사람(스스로 못 걷는 사람)·포로·옮겨 가는 장소에 이미 있는 사람·판정 이동의 일행뿐이다: 같이 걷는 사람은 먼저 pair_up으로 동행으로 붙인다 (12-387). 동행·분대는 넣지 않아도 내 편이다. 아니면 []"),
     leave: z
       .array(z.string())
       .default([])
-      .describe("place_to·move_to로 옮길 때 일부러 두고 가는 사람 id. 바로 앞 이동에 함께 온 사람은 이번에도 with(데려감)나 leave(두고 감) 중 하나에 넣어야 한다: 빠뜨리면 이동이 거절된다. 아니면 []"),
+      .describe("place_to·move_to로 옮길 때 일부러 두고 가는 사람 id (장면에 남는다). 동행을 두고 가려면 companion_part. 아니면 []"),
     prepare: z
       .string()
       .nullable()
@@ -499,14 +499,14 @@ function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved
   let stoppedAt: Place | null = null;
   let walked = 0;
   for (const p of passing) {
-    movePlayer(ctx, { zone: s0.playerZone!, place: p.id }, "walk", { with: along, walking });
+    movePlayer(ctx, { zone: s0.playerZone!, place: p.id }, "walk", { with: along });
     walked++;
     if (somethingHere(ctx)) {
       stoppedAt = p;
       break;
     }
   }
-  if (!stoppedAt) movePlayer(ctx, { zone: s0.playerZone!, place: to?.id ?? null }, "walk", { with: along, walking });
+  if (!stoppedAt) movePlayer(ctx, { zone: s0.playerZone!, place: to?.id ?? null }, "walk", { with: along });
   // 이웃 장소 5분, 한 칸 더 멀 때마다 5분 (장소 개편). 도중에 멈췄으면 걸은 칸만큼
   const steps = stoppedAt ? walked : stepsBetween(s0, content, from, to?.id ?? null);
   const minutes = PLACE_MOVE_MINUTES * (Number.isFinite(steps) ? Math.max(1, steps) : 1);
@@ -843,15 +843,6 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
       }
       return { ok: false, error: `${josa(dest.name, "은/는")} 처음 가는 곳이라 그 길로 나가야 떠날 수 있다. 먼저 place_to로 ${road.name}(${road.id}) 쪽으로 나간다 (${directionTo(start, content, at.id, road.id) ?? "가까운 쪽"}, 시간은 흐르지 않았다).` };
     }
-    // 거점을 떠날 때 with로 데려가는 같은 무리 사람은 동행으로 붙인다 (12-386, 되돌린 유소진 판: 분대장을 with로만 데리고 나가
-    // 분대원 판단(12-384)과 혼자인 까닭(12-385)이 걸리지 않았다). 업혀 가는 사람·포로·다른 무리 사람은 그대로
-    if (!escapeAttempt && atOwnBase(start, content) && player.factionId) {
-      const mate = input.with.find((id) => {
-        const c = start.characters[id];
-        return !!c && c.factionId === player.factionId && !start.companions.includes(id) && !isCreature(content, c) && !heldOf(c) && ableNow(start, content, id);
-      });
-      if (mate) return { ok: false, error: `함께 거점을 나서는 같은 무리 사람은 with가 아니라 동행으로 붙인다: 먼저 pair_up {target: "${mate}", accept: true, why: "왜 같이 가는지"} (분대장이면 데려갈 분대원 squad나 혼자인 까닭 alone도). 그 뒤 move_to (시간은 흐르지 않았다).` };
-    }
     if (crossing && !neighbors(content, here).includes(input.move_to)) {
       const flags = new Set(start.flags[start.playerId] ?? []);
       if (!crossing.pass_flags.some((f) => flags.has(f))) {
@@ -978,12 +969,20 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     const squad = start.bonds?.[stayingCompanion]?.kind === "squad";
     return { ok: false, error: `${josa(`${playerCalls(start, content, stayingCompanion)}(${stayingCompanion})`, "은/는")} 동행이라 늘 함께 간다. 여기 두고 가려면 먼저 ${squad ? "squad_order로 일을 맡기거나 " : ""}companion_part(how: wait)로 남게 한 뒤 옮긴다 (시간은 흐르지 않았다).` };
   }
-  // 함께 걷던 사람을 말없이 두고 가지 않는다 (공통 규칙 15, 12-368): 바로 앞 이동에 함께 온 사람은 이번에도 데려갈지 두고 갈지 정한다
-  if (input.move_to || placeMove) {
-    const undecided = undecidedWalkers(start, [...input.with, ...input.leave, ...(placeMove ? placeMove.involved : [])]);
-    if (undecided.length) {
-      const names = undecided.map((id) => `${playerCalls(start, content, id)}(${id})`).join(", ");
-      return { ok: false, error: `바로 앞 이동에 함께 온 사람이 있다: ${names}. 이번에도 데려가면 with에, 두고 가면 leave에 넣고 다시 부른다 (시간은 흐르지 않았다).` };
+  // 같이 움직이는 사람은 동행이다 (공통 규칙 15·8, 12-387 사용자 결정: 12-368 함께 걷던 사람과 12-386을 대신한다). 이동에 with로 옮기는 것은
+  // 업어 가는 사람(스스로 못 걷는 사람)·우리 포로·갇힌 사람·짐승, 판정을 건 이동(물러나기·달아나기)의 일행뿐. 같이 다니려면 동행으로 붙이고 헤어지는 때를 정한다
+  if ((input.move_to || placeMove) && !input.check && !escapeAttempt) {
+    const walker = input.with.find((id) => {
+      const c = start.characters[id];
+      // 옮겨 가는 장소에 이미 있는 사람을 부르는 것은 같이 움직이는 것이 아니다 (12-268)
+      const there = !!placeMove && !!placeMove.to && whereIs(start, content, id)?.place === placeMove.to.id;
+      return !!c && !there && !start.companions.includes(id) && !heldOf(c) && !isCreature(content, c) && walksOnOwn(start, content, id);
+    });
+    if (walker) {
+      return {
+        ok: false,
+        error: `${josa(`${playerCalls(start, content, walker)}(${walker})`, "은/는")} 동행이 아니다. 같이 움직이는 사람은 동행으로 붙인다: pair_up {target: "${walker}", accept: true, why, parts_at} (헤어지는 때: arrive 도착하면 + until_zone·until_place, 바래다주기도 이것 / home / mission / hours + for_hours / goal / stay). with로 옮기는 것은 업어 가는 사람·포로뿐이다 (시간은 흐르지 않았다).`,
+      };
     }
   }
   for (const f of afterChecks) f();
@@ -1735,7 +1734,7 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
       lines.push(`${josa(playerCalls(store.getState(), content, id), "을/를")} 묶은 채 꺼내 끌고 간다.`);
     }
     const alongZone = [...comesAlong({ ...start, scene: store.getState().scene }, content, null, input.with), ...chasing];
-    movePlayer(ctx, { zone: input.move_to, place: arrivalPlace(start, content, input.move_to, start.playerZone) }, "travel", { with: alongZone, walking: input.with });
+    movePlayer(ctx, { zone: input.move_to, place: arrivalPlace(start, content, input.move_to, start.playerZone) }, "travel", { with: alongZone });
     if (chasing.length && start.playerZone) chaseParties(ctx, start.playerZone, input.move_to, chasing);
     if (deposited) lines.push(`맡겨 둔 것을 돌려받고 떠났다: ${Object.entries(deposited).map(([id, n]) => `${content.items[id]?.name ?? id}${n > 1 ? ` ×${n}` : ""}`).join(", ")}.`);
     // 끌고 온 포로: 우리 무리의 거점에 닿으면 우리 무리의 포로가 된다 (12-55)

@@ -65,7 +65,8 @@ import { startingSkills } from "./creation.ts";
 // 135: 이끄는 사람과 청해서 붙는 동행 (12-380). lead, pledges, bonds.why·awaitDepart, 이벤트 lead_set·lead_cleared·companion_pledged·companion_pledge_dropped
 // 136: PT50 고침 (12-381). pledges.untilZone·forHours
 // 137: 혼자 나서는 까닭 (12-385). pledges.alone, companion_pledged.alone
-export const SAVE_SCHEMA_VERSION = 137;
+// 138: 같이 움직이면 동행 (12-387). bonds.until.place·quiet·helps, companion_joined.quiet·helps. walkingWith는 더 쓰지 않는다 (이전 세이브 읽기용)
+export const SAVE_SCHEMA_VERSION = 138;
 
 /** 계획 목표가 바뀌면 그 목표에 쌓인 공(credits)을 비운다: 다른 목표의 "덕분에"로 옮겨 붙지 않게 (PT37 약탈조원) */
 function retarget(clock: { target: string; credits?: unknown }, target: string): void {
@@ -161,6 +162,8 @@ export const questSchema = z.strictObject({
 export const bondUntilSchema = z.strictObject({
   flag: z.string().optional(),
   zone: z.string().optional(),
+  /** 그 구역의 이 장소에 닿을 때까지 (12-387: 바래다주기·데려다주기) */
+  place: z.string().optional(),
   at: z.number().int().optional(),
 });
 export const bondSchema = z.strictObject({
@@ -173,6 +176,10 @@ export const bondSchema = z.strictObject({
   why: z.string().optional(),
   /** 거점에서 붙었다: 한 번 나선 뒤에야 until.zone(거점)에 돌아와 끝난다 (12-380). 나서면 지운다 */
   awaitDepart: z.boolean().optional(),
+  /** 때가 되면 갈림길 없이 헤어진다 (12-387: 도착하면·몇 시간 뒤) */
+  quiet: z.boolean().optional(),
+  /** 돕는가 (12-387): false면 따라오기만 한다 (판정 돕기·함께 싸우기·대신 맞기·지혈을 하지 않는다). 없으면 돕는다 */
+  helps: z.boolean().optional(),
   /** 목적을 이뤄 갈림길에 섰다 (lean: 남고 싶어 하는지, decideBy: 정하지 않으면 이 시각에 기울기대로) */
   crossroads: z.strictObject({ lean: z.enum(["stay", "leave"]), decideBy: z.number().int() }).optional(),
   /** 잠시 떨어져 있다: zone에서 기다리거나(until null), 볼일을 보고 until에 돌아온다(zone null) */
@@ -1129,7 +1136,7 @@ export function createGameSchemas(s: Scenario) {
     /** 숨은 관계를 털어놓았다 */
     z.strictObject({ type: z.literal("tie_revealed"), key: z.string() }),
     /** 함께 다니기 시작했다. kind가 없으면 이전 세이브 (코드가 틀로 정한다) */
-    z.strictObject({ type: z.literal("companion_joined"), characterId: z.string(), kind: z.enum(BOND_KINDS).optional(), missionId: z.string().optional(), until: bondUntilSchema.optional(), why: z.string().optional(), awaitDepart: z.boolean().optional() }),
+    z.strictObject({ type: z.literal("companion_joined"), characterId: z.string(), kind: z.enum(BOND_KINDS).optional(), missionId: z.string().optional(), until: bondUntilSchema.optional(), why: z.string().optional(), awaitDepart: z.boolean().optional(), quiet: z.boolean().optional(), helps: z.boolean().optional() }),
     /** 나선 무리를 이끄는 사람을 정했다 (12-380). 계급으로 정해지는 경우에는 남기지 않는다 */
     z.strictObject({ type: z.literal("lead_set"), by: z.string(), why: z.string() }),
     z.strictObject({ type: z.literal("lead_cleared") }),
@@ -2079,6 +2086,8 @@ function reduce(state: GameState, next: GameState, event: GameEvent): GameState 
           ...(event.until ? { until: event.until } : {}),
           ...(event.why ? { why: event.why } : {}),
           ...(event.awaitDepart ? { awaitDepart: true } : {}),
+          ...(event.quiet ? { quiet: true } : {}),
+          ...(event.helps === false ? { helps: false } : {}),
         };
       }
       if (next.pledges?.[event.characterId]) {

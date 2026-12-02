@@ -1,6 +1,6 @@
 import { stakesOf } from "../rules/stakes.ts";
 import { heldOf } from "../rules/held.ts";
-import { atWaitingSpot, currentPlace, inZone, npcKnownZones, npcOuterZones, outerZonesForCard } from "../rules/place.ts";
+import { atWaitingSpot, currentPlace, inZone, npcKnownZones, npcOuterZones, outerZonesForCard, placeById } from "../rules/place.ts";
 import { canLead, joinProblem, leaderOf, rankLevel } from "../rules/company.ts";
 import { z } from "zod";
 import { isCreature, templateKind } from "../game/kinds.ts";
@@ -63,7 +63,7 @@ export function runCompanions(ctx: ToolContext): ToolDisplayEvent[] {
     // 떨어져 있던 사람이 돌아온다. 주인공이 갇혀 있으면 기다린다 (플레이 테스트 12: 같은 구역에 갇히자 감방 안으로 다시 합류했다)
     if (bond.apart) {
       // 떨어져 있던 임무 짝도 임무가 끝나면 풀린다 (플레이 테스트 13)
-      if (bond.kind === "buddy" && buddyDone(state, bond)) {
+      if (bond.kind === "buddy" && buddyDone(state, content, bond)) {
         store.append({ type: "companion_left", characterId: id, reason: bond.missionId ? "임무가 끝났다" : "함께 나선 길이 끝났다" });
         continue;
       }
@@ -80,11 +80,14 @@ export function runCompanions(ctx: ToolContext): ToolDisplayEvent[] {
     }
 
     // 임무 짝: 임무가 끝나면 자기 자리로
-    if (bond.kind === "buddy" && buddyDone(state, bond)) {
+    if (bond.kind === "buddy" && buddyDone(state, content, bond)) {
       store.append({ type: "companion_left", characterId: id, reason: bond.missionId ? "임무가 끝났다" : "함께 나선 길이 끝났다" });
-      // 자기 자리로 가니 장면에서도 나간다 (B13, 플레이 테스트 9)
-      if (store.getState().scene.present.includes(id)) store.append({ type: "npc_left", npcId: id });
-      out.push(note(name, "leave", `${bond.missionId ? "임무가 끝나" : "거점에 돌아와"} 짝이던 ${josa(name, "이/가")} 자기 자리로 돌아간다.`));
+      const home = bond.until?.zone && content.locations[bond.until.zone]?.kind === "base" && !bond.until.place;
+      // 자기 자리로 가니 장면에서도 나간다 (B13, 플레이 테스트 9). 데려다준 곳에 닿아 헤어지면 그 자리에 남는다 (12-387)
+      const dropped = !bond.missionId && !home && !!bond.until?.zone && state.playerZone === bond.until.zone;
+      if (!dropped && store.getState().scene.present.includes(id)) store.append({ type: "npc_left", npcId: id });
+      if (dropped) rehomeHere(ctx, id);
+      out.push(note(name, "leave", `${bond.missionId ? "임무가 끝나" : home ? "거점에 돌아와" : "헤어지기로 한 때가 되어"} 짝이던 ${josa(name, "이/가")} 자기 자리로 돌아간다. 헤어지는 장면을 짧게 서술한다.`));
       continue;
     }
 
@@ -110,11 +113,18 @@ export function runCompanions(ctx: ToolContext): ToolDisplayEvent[] {
       continue;
     }
     // 목적을 이뤘는지 (플래그, 도착, 시각)
-    const u = bond.until;
-    if (!u) continue;
-    const flags = new Set(state.flags[state.playerId] ?? []);
-    const done = (u.flag && flags.has(u.flag)) || (u.zone && state.playerZone === u.zone) || (u.at !== undefined && state.time >= u.at);
-    if (!done) continue;
+    if (!untilReached(state, content, bond)) continue;
+    // 도착하면·몇 시간 뒤 헤어지기로 했으면 갈림길 없이 (12-387: 바래다주기)
+    if (bond.quiet) {
+      // 데려다준 곳에 닿았으면 그 자리에 남고, 시간이 다 됐으면 제 길을 간다
+      const dropped = !!bond.until?.zone && state.playerZone === bond.until.zone;
+      if (dropped) {
+        store.append({ type: "companion_left", characterId: id, reason: "헤어지기로 한 곳에 닿았다" });
+        rehomeHere(ctx, id);
+      } else leaveScene(store, id, "헤어지기로 한 때가 됐다");
+      out.push(note(name, "leave", `${josa(name, "과/와")} 헤어지기로 한 때가 됐다 (${describeUntil(content, bond.until)}). 헤어지는 장면을 짧게 서술한다.`));
+      continue;
+    }
     const lean = rel.trust + rel.affection >= STAY_AT ? "stay" : "leave";
     store.append({ type: "companion_crossroads", characterId: id, lean, decideBy: state.time + CROSSROADS_MINUTES });
     out.push(
@@ -126,6 +136,13 @@ export function runCompanions(ctx: ToolContext): ToolDisplayEvent[] {
     );
   }
   return out;
+}
+
+/** 데려다준 곳에 닿아 헤어진 이름 없는 인물은 그 자리에 산다 (12-387: 장면 정리에서 원래 구역 사람으로 빠지지 않게) */
+function rehomeHere(ctx: ToolContext, id: string): void {
+  const state = ctx.store.getState();
+  if (!state.characters[id]?.extra || !state.playerZone) return;
+  ctx.store.append({ type: "extra_rehomed", characterId: id, zone: state.playerZone, place: currentPlace(state, ctx.content)?.id ?? null });
 }
 
 /** 임무가 끝나면 짝을 돌려보낸다 (보고·포기 직후) */
@@ -149,10 +166,21 @@ export function releaseBuddies(ctx: ToolContext, missionId: string): string[] {
 }
 
 /** 임무 짝은 임무가 끝나면, 나선 길의 짝은 우리 거점으로 돌아오면 자기 자리로 돌아간다 */
-function buddyDone(state: GameState, bond: Bond): boolean {
+function buddyDone(state: GameState, content: ToolContext["content"], bond: Bond): boolean {
   if (bond.missionId) return state.missions[bond.missionId]?.status !== "active";
-  // 거점에서 붙은 사람은 한 번 나선 뒤에야 끝난다 (12-380)
-  return !bond.until?.zone || (!bond.awaitDepart && state.playerZone === bond.until.zone);
+  if (!bond.until) return true;
+  return untilReached(state, content, bond);
+}
+
+/**
+ * 헤어질 때가 됐나 (12-387): 플래그, 시각, 도착(구역, 장소를 정했으면 그 장소). 거점에서 붙은 사람은 한 번 나선 뒤에야 (12-380)
+ */
+function untilReached(state: GameState, content: ToolContext["content"], bond: Bond): boolean {
+  const u = bond.until;
+  if (!u) return false;
+  if (u.flag && (state.flags[state.playerId] ?? []).includes(u.flag)) return true;
+  if (u.at !== undefined && state.time >= u.at) return true;
+  return !!u.zone && state.playerZone === u.zone && !bond.awaitDepart && (!u.place || currentPlace(state, content)?.id === u.place);
 }
 
 /** 짝이 될 수 있는 여유 인원: 같은 무리의 아는 동료로, 같은 계급이고 다른 일을 맡지 않은 사람.
@@ -259,18 +287,47 @@ const PLEDGE_LAPSE_MINUTES = 24 * 60;
 const MAX_SQUAD_ALONG = 3;
 
 /** 청해서 붙는 동행의 함께 다니는 이유 (12-380): 같은 무리면 짝(임무가 있으면 그 임무, 없으면 거점으로 돌아올 때까지), 무리 밖이면 같은 목적 */
-function askedBond(state: GameState, content: ToolContext["content"], target: string, opts: { untilZone: string | null; forHours: number | null }): { kind: Bond["kind"]; missionId?: string; until?: Bond["until"]; awaitDepart?: boolean } | string {
+/** 헤어지는 때 (12-387): 도착하면, 우리 거점에 돌아오면, 임무가 끝나면, 몇 시간 뒤, 목적을 이루면(갈림길), 계속 */
+export const PARTS_AT = ["arrive", "home", "mission", "hours", "goal", "stay"] as const;
+type AskedBond = { kind: Bond["kind"]; missionId?: string; until?: Bond["until"]; awaitDepart?: boolean; quiet?: boolean; helps?: false };
+type AskedOpts = { partsAt?: (typeof PARTS_AT)[number] | null; untilZone: string | null; untilPlace?: string | null; forHours: number | null; helps?: boolean | null };
+
+/**
+ * 청해서 붙는 동행의 함께 다니는 이유와 헤어지는 때 (12-380, 12-387). parts_at을 주지 않으면 같은 무리는 임무가 있으면 그 임무, 없으면 거점에 돌아올 때까지,
+ * 무리 밖이면 until_zone·for_hours의 목적(갈림길). 돕는가는 같은 무리면 돕고, 무리 밖이면 helps를 주지 않는 한 따라오기만 한다
+ */
+function askedBond(state: GameState, content: ToolContext["content"], target: string, opts: AskedOpts): AskedBond | string {
   const me = state.characters[state.playerId];
   const sameFaction = !!me?.factionId && state.characters[target]?.factionId === me.factionId;
+  const kind: Bond["kind"] = sameFaction ? "buddy" : "purpose";
+  const h: { helps?: false } = (opts.helps ?? sameFaction) ? {} : { helps: false };
+  const zone = opts.untilZone ?? (opts.untilPlace ? state.playerZone : null);
+  if (zone && !content.locations[zone]) return `알 수 없는 구역: ${zone}`;
+  if (opts.untilPlace && !placeById(state, content, opts.untilPlace, zone)) return `알 수 없는 장소: ${opts.untilPlace} (${zone ?? "지금 구역"})`;
+  const at = opts.forHours ? { at: state.time + opts.forHours * 60 } : {};
+  const where = zone ? { zone, ...(opts.untilPlace ? { place: opts.untilPlace } : {}) } : {};
+  const base = baseOfNow(state, content, me?.factionId);
+  const mission = me ? activeMissionOf(state.missions, me.id) : undefined;
+  switch (opts.partsAt ?? null) {
+    case "arrive":
+      return zone ? { kind, until: where, quiet: true, ...h } : "parts_at arrive에는 until_zone이나 until_place(어디에 닿으면 헤어지나)가 필요하다.";
+    case "home":
+      return base ? { kind, until: { zone: base }, quiet: true, ...(state.playerZone === base ? { awaitDepart: true } : {}), ...h } : "돌아갈 우리 거점이 없다. 다른 헤어지는 때를 고른다.";
+    case "mission":
+      return mission ? { kind, missionId: mission.id, ...h } : "지금 맡은 임무가 없다. 다른 헤어지는 때를 고른다.";
+    case "hours":
+      return opts.forHours ? { kind, until: at, quiet: true, ...h } : "parts_at hours에는 for_hours가 필요하다.";
+    case "goal":
+      return zone || opts.forHours ? { kind: "purpose", until: { ...where, ...at }, ...h } : "parts_at goal에는 목적을 이루는 곳(until_zone·until_place)이나 for_hours가 필요하다.";
+    case "stay":
+      return { kind: "kin", ...h };
+  }
   if (sameFaction) {
-    const mission = activeMissionOf(state.missions, me.id);
     if (mission) return { kind: "buddy", missionId: mission.id };
-    const base = baseOfNow(state, content, me.factionId);
     if (base) return { kind: "buddy", until: { zone: base }, ...(state.playerZone === base ? { awaitDepart: true } : {}) };
   }
-  if (opts.untilZone && !content.locations[opts.untilZone]) return `알 수 없는 구역: ${opts.untilZone}`;
-  if (!opts.untilZone && !opts.forHours) return "무리 밖 사람(또는 거점이 없는 무리)과 함께 가려면 언제까지인지 정한다: until_zone(어디까지) 또는 for_hours(몇 시간).";
-  return { kind: "purpose", until: { ...(opts.untilZone ? { zone: opts.untilZone } : {}), ...(opts.forHours ? { at: state.time + opts.forHours * 60 } : {}) } };
+  if (!zone && !opts.forHours) return "무리 밖 사람(또는 거점이 없는 무리)과 함께 가려면 헤어지는 때를 정한다: parts_at(arrive 도착하면 + until_zone·until_place / hours + for_hours / goal 목적을 이루면 / stay 계속).";
+  return { kind: "purpose", until: { ...where, ...at }, ...h };
 }
 
 /** 이 사람이 길을 이끌 만큼 아는가: 지금 구역이나 이웃해 닿는 바깥 구역을 안다 (PT50 c: 바깥을 하나도 모르는 떠돌이가 이끄는 사람이 됐다) */
@@ -325,17 +382,25 @@ function squadAlongProblem(ctx: ToolContext, leader: string, ids: readonly strin
 /** 청해서 붙는 동행을 붙인다 (이끄는 사람과 데려오는 분대원, 이끄는 사람 기록). 돌려주는 글 */
 function joinAsked(ctx: ToolContext, target: string, why: string, bond: Exclude<ReturnType<typeof askedBond>, string>, squad: readonly string[], leads: string | null, alone: string | null = null): string {
   const { store, content } = ctx;
-  for (const id of [target, ...squad]) store.append({ type: "companion_joined", characterId: id, kind: bond.kind, why, ...(bond.missionId ? { missionId: bond.missionId } : {}), ...(bond.until ? { until: bond.until } : {}), ...(bond.awaitDepart ? { awaitDepart: true } : {}) });
+  for (const id of [target, ...squad]) store.append({ type: "companion_joined", characterId: id, kind: bond.kind, why, ...(bond.missionId ? { missionId: bond.missionId } : {}), ...(bond.until ? { until: bond.until } : {}), ...(bond.awaitDepart ? { awaitDepart: true } : {}), ...(bond.quiet ? { quiet: true } : {}), ...(bond.helps === false ? { helps: false } : {}) });
   if (leads) store.append({ type: "lead_set", by: leads === "player" ? store.getState().playerId : target, why: leads === "player" ? "주인공이 앞장서기로 했다" : leads });
   const state = store.getState();
   const name = playerCalls(state, content, target);
-  const ends = bond.missionId ? "임무를 보고하거나 포기하면" : bond.until?.zone && bond.kind === "buddy" ? "우리 거점에 돌아오면" : describeUntil(content, bond.until);
+  const home = !!bond.until?.zone && !bond.until.place && content.locations[bond.until.zone]?.kind === "base" && bond.until.at === undefined;
+  const ends = bond.missionId
+    ? "임무를 보고하거나 포기하면 자기 자리로 돌아간다."
+    : bond.kind === "kin"
+      ? "헤어지기로 할 때까지 계속 함께 다닌다."
+      : home
+        ? "우리 거점에 돌아오면 자기 자리로 돌아간다."
+        : `${describeUntil(content, bond.until)} ${bond.quiet || bond.kind === "buddy" ? "헤어진다." : "함께 가고 그때 갈림길이다."}`;
   const lead = leaderOf(state, content);
   const leadLine = lead.id === state.playerId
     ? "주인공이 이끈다: 갈 곳은 플레이어가 정한다."
     : `${josa(playerCalls(state, content, lead.id), "이/가")} 이끈다 (${lead.why}): 갈 곳과 길은 그 사람이 자기가 아는 곳으로 정하고, 플레이어에게는 갈림길·위험·따로 움직일지 같은 순간에만 묻는다. 상태의 '이끄는 사람' 줄을 본다.`;
   return [
-    `${josa(name, "이/가")} 함께 나선다 (${why})${squad.length ? `. 데려오는 사람: ${squad.map((id) => playerCalls(state, content, id)).join(", ")}` : ""}. 동행: 말하지 않아도 따라온다. ${ends ? `${ends} 자기 자리로 돌아간다.` : ""}`,
+    `${josa(name, "이/가")} 함께 나선다 (${why})${squad.length ? `. 데려오는 사람: ${squad.map((id) => playerCalls(state, content, id)).join(", ")}` : ""}. 동행: 말하지 않아도 따라온다. 헤어지는 때: ${ends}`,
+    ...(bond.helps === false ? ["따라오기만 한다: 판정을 돕거나 함께 싸우거나 대신 맞거나 지혈하지 않는다 (싸움이 나면 몸을 숨긴다). 돕기로 했으면 pair_up의 helps: true."] : []),
     leadLine,
     // 분대원 없이 혼자 나서는 까닭은 장면에서 말한다 (12-384 뒤, 되돌린 유소진 판: 왜 분대장만 오는지 플레이어가 몰랐다)
     ...(alone && !squad.length ? [`분대원은 데려오지 않는다 (${alone}). 이 까닭을 ${josa(name, "이/가")} 한마디로 말하거나 보이게 서술한다 (말없이 넘기지 않는다).`] : []),
@@ -359,8 +424,11 @@ const pairUp = defineTool({
     leads: z.string().max(80).nullable().default(null).describe("(2) 같은 계급이라 누가 이끌지 GM이 정할 때: target이 이끌면 그 까닭(짬밥 등) 한 줄, 주인공이 이끌면 \"player\". 계급으로 정해지면 null"),
     in_hours: z.number().int().min(1).max(72).nullable().default(null).describe("(2) 지금이 아니라 나중에 합류하기로 했으면 몇 시간 뒤. 아니면 null"),
     alone: z.string().max(80).nullable().default(null).describe("(2) 분대장이 분대원 없이 혼자 따라나서는 까닭 한 줄 (분대원이 이 구역에 있으면 squad와 alone 가운데 하나를 꼭 정한다, 12-384). 아니면 null"),
-    until_zone: z.string().nullable().default(null).describe("(2) 무리 밖 사람: 이 구역에 닿을 때까지. 아니면 null"),
-    for_hours: z.number().int().min(1).max(72).nullable().default(null).describe("(2) 무리 밖 사람: 몇 시간 함께. 아니면 null"),
+    parts_at: z.enum(PARTS_AT).nullable().default(null).describe("(2) 헤어지는 때: arrive 도착하면(until_zone·until_place, 바래다주기·데려다주기) / home 우리 거점에 돌아오면 / mission 임무가 끝나면 / hours 몇 시간 뒤(for_hours) / goal 목적을 이루면 갈림길(until_zone·for_hours) / stay 계속. null이면 같은 무리는 임무 또는 거점 귀환, 무리 밖은 until_zone·for_hours의 목적"),
+    until_zone: z.string().nullable().default(null).describe("(2) 헤어지는 곳의 구역. 아니면 null"),
+    until_place: z.string().nullable().default(null).describe("(2) 헤어지는 곳의 장소 id (구역을 안 주면 지금 구역). 아니면 null"),
+    for_hours: z.number().int().min(1).max(72).nullable().default(null).describe("(2) 몇 시간 함께. 아니면 null"),
+    helps: z.boolean().nullable().default(null).describe("(2) 돕는가: 판정 돕기·함께 싸우기·대신 맞기·지혈. null이면 같은 무리는 돕고 무리 밖은 따라오기만 한다"),
   }),
   run(input, ctx): ToolOutcome {
     const { store, content } = ctx;
@@ -394,7 +462,7 @@ const pairUp = defineTool({
     if (bad) return { ok: false, error: bad };
     const squad = input.squad.length ? input.squad : (pledge?.squad ?? []);
     const leads = input.leads?.trim() || pledge?.leads || null;
-    const until = { untilZone: input.until_zone ?? pledge?.untilZone ?? null, forHours: input.for_hours ?? pledge?.forHours ?? null };
+    const until = { partsAt: input.parts_at, untilZone: input.until_zone ?? pledge?.untilZone ?? null, untilPlace: input.until_place, forHours: input.for_hours ?? pledge?.forHours ?? null, helps: input.helps };
     const leadBad = leadsProblem(state, content, input.target, leads);
     if (leadBad) return { ok: false, error: leadBad };
     const bond = askedBond(state, content, input.target, until);
@@ -412,7 +480,7 @@ const pairUp = defineTool({
     }
     if (input.in_hours) {
       const at = state.time + input.in_hours * 60;
-      store.append({ type: "companion_pledged", characterId: input.target, at, why, squad: [...squad], leads, ...until, alone: input.alone?.trim() || null });
+      store.append({ type: "companion_pledged", characterId: input.target, at, why, squad: [...squad], leads, untilZone: until.untilZone, forHours: until.forHours, alone: input.alone?.trim() || null });
       return {
         ok: true,
         resultText: `${josa(name, "은/는")} ${formatTime(at)}에 함께 나서기로 했다 (${why}). 그때가 되면 상태에 '약속해 둔 동행'으로 알리고, 그 사람이 있는 거점에서 다른 구역으로 나서면(move_to) 저절로 따라나선다. 하루가 넘도록 나서지 않으면 흐지부지된다 (벌점 없음).`,

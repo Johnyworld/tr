@@ -376,7 +376,7 @@ describe("임무의 인원 (12-384)", () => {
   });
 });
 
-describe("거점을 나설 때 with로 데려가는 동료 (12-386)", () => {
+describe("같이 움직이면 동행 (12-387, 12-386을 대신)", () => {
   it("같은 무리 사람을 with로만 데리고 거점을 떠나면 거절하고 pair_up을 안내한다", () => {
     const w = world();
     w.executeTool("npc_presence", { npc_id: LEADER, action: "enter" });
@@ -389,6 +389,35 @@ describe("거점을 나설 때 with로 데려가는 동료 (12-386)", () => {
     expect(w.executeTool("pair_up", { target: LEADER, accept: true, why: "수색", alone: "분대는 보초다" }).ok).toBe(true);
     const ok = w.executeTool("take_action", act({ move_to: out }));
     expect(ok.ok, ok.ok ? "" : ok.error).toBe(true);
+  });
+});
+
+describe("헤어지는 때와 돕는가 (12-387)", () => {
+  it("무리 밖 사람은 따라오기만 하는 것이 기본이고, helps로 돕게 할 수 있다", async () => {
+    const { helpsMe } = await import("../rules/company.ts");
+    const w = world();
+    const me = w.state().characters[w.state().playerId]!;
+    const strangers = Object.values(w.state().characters).filter((c) => content.npcs[c.id] && c.factionId && c.factionId !== me.factionId && !c.dead).slice(0, 2);
+    expect(strangers.length).toBe(2);
+    for (const c of strangers) w.ctx().store.append({ type: "npc_entered", npcId: c.id });
+    expect(w.executeTool("pair_up", { target: strangers[0]!.id, accept: true, why: "길 안내", parts_at: "hours", for_hours: 3 }).ok).toBe(true);
+    expect(w.state().bonds[strangers[0]!.id]).toMatchObject({ helps: false, quiet: true });
+    expect(helpsMe(w.state(), content, strangers[0]!.id)).toBe(false);
+    expect(w.executeTool("pair_up", { target: strangers[1]!.id, accept: true, why: "호위", parts_at: "stay", helps: true }).ok).toBe(true);
+    expect(w.state().bonds[strangers[1]!.id]).toMatchObject({ kind: "kin" });
+    expect(helpsMe(w.state(), content, strangers[1]!.id)).toBe(true);
+    // 몇 시간이 지나면 갈림길 없이 헤어진다
+    wait(w, 4 * 60);
+    runCompanions(w.ctx());
+    expect(w.state().companions).not.toContain(strangers[0]!.id);
+    expect(w.state().companions).toContain(strangers[1]!.id);
+  });
+
+  it("같은 무리 사람은 돕는 것이 기본이다", async () => {
+    const { helpsMe } = await import("../rules/company.ts");
+    const w = world();
+    withLeader(w);
+    expect(helpsMe(w.state(), content, LEADER)).toBe(true);
   });
 });
 

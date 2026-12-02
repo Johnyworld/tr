@@ -41,11 +41,14 @@ describe("플레이 테스트 15", () => {
     const sp = w.executeTool("spawn_extra", { template: "refugee", label: "피난민" });
     expect(sp.ok, sp.ok ? "" : sp.error).toBe(true);
     const other = w.state().scene.present.find((id) => id.startsWith("ex_") && w.state().characters[id]?.extra?.template === "refugee")!;
-    const r = w.executeTool("take_action", act({ move_to: to, with: [other], leave: [mate] }));
+    // 무리 밖 사람도 같이 움직이려면 동행으로 (12-387)
+    expect(w.executeTool("take_action", act({ move_to: to, with: [other], leave: [mate] })).ok).toBe(false);
+    const pu = w.executeTool("pair_up", { target: other, accept: true, why: "옆 구역까지 데려다준다", parts_at: "arrive", until_zone: to });
+    expect(pu.ok, pu.ok ? "" : pu.error).toBe(true);
+    const r = w.executeTool("take_action", act({ move_to: to }));
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     if (w.state().playerZone !== to) return; // 길 위의 일로 멈췄으면 볼 수 없다
     expect(w.state().scene.present).toContain(other);
-    expect(r.ok && r.resultText).toContain("함께 데려왔다");
   });
 
   it("은밀이 성공한 일은 장면의 사람도 보지 못한다 (4-2 졸병: 은밀 13 성공 도둑질을 모두가 보았다)", () => {

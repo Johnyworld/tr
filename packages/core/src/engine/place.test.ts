@@ -144,7 +144,10 @@ describe("장소·동행·물건·붙잡힘 (PT14)", () => {
     const others = ids.filter((id) => npcPlaceAt(s, content, id) !== "yard").slice(0, 2);
     expect(home && others.length === 2).toBeTruthy();
     for (const id of [home!, ...others]) expect(w.executeTool("npc_presence", { npc_id: id, action: "enter" }).ok).toBe(true);
-    const out = w.executeTool("take_action", act({ place_to: "yard", with: [others[0]] }));
+    // 같이 움직이는 사람은 동행으로 (12-387): with로만 데려가면 거절
+    expect(w.executeTool("take_action", act({ place_to: "yard", with: [others[0]] })).ok).toBe(false);
+    expect(w.executeTool("pair_up", { target: others[0], accept: true, why: "짐을 같이 나른다", parts_at: "arrive", until_place: "yard" }).ok).toBe(true);
+    const out = w.executeTool("take_action", act({ place_to: "yard" }));
     expect(out.ok, out.ok ? "" : out.error).toBe(true);
     expect(w.state().scene.present).toEqual(expect.arrayContaining([home!, others[0]!]));
     expect(w.state().scene.present).not.toContain(others[1]);

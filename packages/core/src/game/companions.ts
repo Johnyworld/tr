@@ -27,6 +27,11 @@ export const BOND_LABELS: Record<BondKind, string> = {
   prisoner: "끌고 가는 포로",
 };
 
+/** 함께 다니는 이유의 이름. 짝은 임무로 붙었을 때만 "임무 짝", 나선 길의 짝·청해서 붙은 사람은 "함께 나선 짝" (PT50 a·b·c) */
+export function bondLabel(bond: Pick<Bond, "kind" | "missionId">): string {
+  return bond.kind === "buddy" && !bond.missionId ? "함께 나선 짝" : BOND_LABELS[bond.kind];
+}
+
 /** 함께 다니는 이유. 이전 세이브(이유가 없는 동행)는 틀로 정한다: 동물이면 animal, 아니면 kin */
 export function bondOf(state: GameState, content: Content, id: string): Bond | null {
   const bond = state.bonds?.[id];
@@ -140,7 +145,7 @@ export function describeCompanions(state: GameState, content: Content): string {
         .map(([m, v]) => `${content.scenario.moves.find((x) => x.id === m)?.label ?? m} +${v}`)
         .join(", ");
       const bond = bondOf(state, content, id);
-      const why = bond ? BOND_LABELS[bond.kind] + (bond.kind === "purpose" && bond.until ? ` (${describeUntil(content, bond.until)})` : "") : "";
+      const why = bond ? bondLabel(bond) + (bond.why ? ` (${bond.why})` : "") + (bond.kind === "purpose" && bond.until ? ` (${describeUntil(content, bond.until)})` : "") : "";
       return `${name(id)} (${id})${why ? ` · ${why}` : ""}${bonus ? ` · 함께 있으면 ${bonus}` : ""}${describeTricks(state, content, id)}`;
     });
     lines.push(`동행 (구역을 옮겨도 따라온다. 잠시 떼어 놓거나 헤어지면 companion_part): ${items.join(", ")}`);
@@ -150,7 +155,7 @@ export function describeCompanions(state: GameState, content: Content): string {
     const where = b.apart!.zone
       ? `${content.locations[b.apart!.zone]?.name ?? b.apart!.zone}${b.apart!.place ? `의 ${placeById(state, content, b.apart!.place, b.apart!.zone)?.name ?? b.apart!.place}` : ""}에서 기다린다 (그 자리를 떠났다 돌아오거나 구역에 다시 들어서면 합류한다. 그 전에 데려가려면 npc_presence enter)`
       : `볼일을 보러 갔다 (${formatTime(b.apart!.until ?? state.time)}쯤 돌아온다)`;
-    lines.push(`떨어져 있는 동행: ${name(id)} (${id}) · ${BOND_LABELS[b.kind]} · ${where}`);
+    lines.push(`떨어져 있는 동행: ${name(id)} (${id}) · ${bondLabel(b)} · ${where}`);
   }
   for (const id of list) {
     const b = state.bonds?.[id];

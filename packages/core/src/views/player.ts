@@ -10,7 +10,7 @@ import { isCreature } from "../game/kinds.ts";
 import { feelsLike } from "../engine/climate.ts";
 import { occupationTitle } from "../game/occupation.ts";
 import { carriedWeight, carryCapacity, encumbrance, equippedItem } from "../engine/gear.ts";
-import { activeCompanions, apartCompanions, BOND_LABELS, bondOf, describeUntil } from "../game/companions.ts";
+import { activeCompanions, apartCompanions, bondLabel, bondOf, describeUntil } from "../game/companions.ts";
 import { squadMembers, squadOf } from "../engine/command.ts";
 import { personProfile, type PersonProfile } from "./person.ts";
 import { factionPolicy } from "../sim/war.ts";
@@ -622,7 +622,7 @@ export function buildPlayerView(state: GameState, content: Content): PlayerView 
         dead: npc.dead,
         bond: !npc.dead && state.companions.includes(id) ? (() => {
           const b = bondOf(state, content, id);
-          return b ? BOND_LABELS[b.kind] : null;
+          return b ? bondLabel(b) : null;
         })() : null,
       };
     })
@@ -667,7 +667,7 @@ export function buildPlayerView(state: GameState, content: Content): PlayerView 
             ? describeUntil(content, bond.until)
             : null;
       const c = state.characters[id];
-      return { id, name: playerCalls(state, content, id), bondLabel: bond ? BOND_LABELS[bond.kind] : "", note, apart: !!apart, states: c ? symptomViews(scenario, c) : [] };
+      return { id, name: playerCalls(state, content, id), bondLabel: bond ? bondLabel(bond) : "", note, apart: !!apart, states: c ? symptomViews(scenario, c) : [] };
     }),
     debts: Object.entries(player.debts ?? {}).map(([f, n]) => ({ name: content.factions[f]?.name ?? f, amount: n })),
     resolve: resolveLine(state, content),

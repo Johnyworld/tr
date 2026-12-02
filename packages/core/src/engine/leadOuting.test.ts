@@ -370,6 +370,9 @@ describe("임무의 인원 (12-384)", () => {
     const alone = w.executeTool("pair_up", { target: LEADER, accept: true, why: "수색", alone: "분대는 오늘 보초라 혼자 나선다" });
     expect(alone.ok, alone.ok ? "" : alone.error).toBe(true);
     expect(w.state().companions).toContain(LEADER);
+    // 혼자 나서는 까닭을 장면에서 말하게 한다
+    expect(text(alone)).toContain("분대는 오늘 보초라 혼자 나선다");
+    expect(text(alone)).toContain("말없이 넘기지 않는다");
   });
 });
 

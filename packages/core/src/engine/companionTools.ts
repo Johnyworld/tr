@@ -323,7 +323,7 @@ function squadAlongProblem(ctx: ToolContext, leader: string, ids: readonly strin
 }
 
 /** 청해서 붙는 동행을 붙인다 (이끄는 사람과 데려오는 분대원, 이끄는 사람 기록). 돌려주는 글 */
-function joinAsked(ctx: ToolContext, target: string, why: string, bond: Exclude<ReturnType<typeof askedBond>, string>, squad: readonly string[], leads: string | null): string {
+function joinAsked(ctx: ToolContext, target: string, why: string, bond: Exclude<ReturnType<typeof askedBond>, string>, squad: readonly string[], leads: string | null, alone: string | null = null): string {
   const { store, content } = ctx;
   for (const id of [target, ...squad]) store.append({ type: "companion_joined", characterId: id, kind: bond.kind, why, ...(bond.missionId ? { missionId: bond.missionId } : {}), ...(bond.until ? { until: bond.until } : {}), ...(bond.awaitDepart ? { awaitDepart: true } : {}) });
   if (leads) store.append({ type: "lead_set", by: leads === "player" ? store.getState().playerId : target, why: leads === "player" ? "주인공이 앞장서기로 했다" : leads });
@@ -337,6 +337,8 @@ function joinAsked(ctx: ToolContext, target: string, why: string, bond: Exclude<
   return [
     `${josa(name, "이/가")} 함께 나선다 (${why})${squad.length ? `. 데려오는 사람: ${squad.map((id) => playerCalls(state, content, id)).join(", ")}` : ""}. 동행: 말하지 않아도 따라온다. ${ends ? `${ends} 자기 자리로 돌아간다.` : ""}`,
     leadLine,
+    // 분대원 없이 혼자 나서는 까닭은 장면에서 말한다 (12-384 뒤, 되돌린 유소진 판: 왜 분대장만 오는지 플레이어가 몰랐다)
+    ...(alone && !squad.length ? [`분대원은 데려오지 않는다 (${alone}). 이 까닭을 ${josa(name, "이/가")} 한마디로 말하거나 보이게 서술한다 (말없이 넘기지 않는다).`] : []),
     "따라나서는 장면을 짧게 서술한다.",
   ].join("\n");
 }
@@ -410,7 +412,7 @@ const pairUp = defineTool({
     }
     if (input.in_hours) {
       const at = state.time + input.in_hours * 60;
-      store.append({ type: "companion_pledged", characterId: input.target, at, why, squad: [...squad], leads, ...until });
+      store.append({ type: "companion_pledged", characterId: input.target, at, why, squad: [...squad], leads, ...until, alone: input.alone?.trim() || null });
       return {
         ok: true,
         resultText: `${josa(name, "은/는")} ${formatTime(at)}에 함께 나서기로 했다 (${why}). 그때가 되면 상태에 '약속해 둔 동행'으로 알리고, 그 사람이 있는 거점에서 다른 구역으로 나서면(move_to) 저절로 따라나선다. 하루가 넘도록 나서지 않으면 흐지부지된다 (벌점 없음).`,
@@ -418,7 +420,7 @@ const pairUp = defineTool({
         silent: true,
       };
     }
-    const joined = joinAsked(ctx, input.target, why, bond, squad, leads);
+    const joined = joinAsked(ctx, input.target, why, bond, squad, leads, input.alone?.trim() || pledge?.alone || null);
     const kit = outingOutfitLine(ctx);
     return { ok: true, resultText: kit ? `${joined}\n${kit}` : joined, display: { type: "presence", npcName: name, action: "enter" } };
   },
@@ -463,7 +465,7 @@ export function pledgeJoinLines(ctx: ToolContext, before: GameState): string | n
     // 데려올 사람 가운데 지금 함께 나설 수 있는 사람만 (나서기 전 그 구역에 있던 사람). 못 온 사람은 알린다 (PT50 a)
     const squad = p.squad.filter((m) => inZone(before, content, m) && !joinProblem(s, content, m) && rankLevel(s, content, m) < rankLevel(s, content, id));
     const missing = p.squad.filter((m) => !squad.includes(m));
-    lines.push(`약속해 둔 동행: ${joinAsked(ctx, id, p.why, bond, squad, p.leads)}${missing.length ? `\n${missing.map((m) => josa(playerCalls(s, content, m), "은/는")).join(", ")} 오지 못했다 (까닭은 주인공이 알 수 없다. 지어내지 않는다).` : ""}`);
+    lines.push(`약속해 둔 동행: ${joinAsked(ctx, id, p.why, bond, squad, p.leads, p.alone ?? null)}${missing.length ? `\n${missing.map((m) => josa(playerCalls(s, content, m), "은/는")).join(", ")} 오지 못했다 (까닭은 주인공이 알 수 없다. 지어내지 않는다).` : ""}`);
   }
   return lines.length ? lines.join("\n") : null;
 }

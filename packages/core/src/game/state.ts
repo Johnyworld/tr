@@ -64,7 +64,8 @@ import { startingSkills } from "./creation.ts";
 // 134: PT47·48 고침 (12-375). item_granted.from
 // 135: 이끄는 사람과 청해서 붙는 동행 (12-380). lead, pledges, bonds.why·awaitDepart, 이벤트 lead_set·lead_cleared·companion_pledged·companion_pledge_dropped
 // 136: PT50 고침 (12-381). pledges.untilZone·forHours
-export const SAVE_SCHEMA_VERSION = 136;
+// 137: 혼자 나서는 까닭 (12-385). pledges.alone, companion_pledged.alone
+export const SAVE_SCHEMA_VERSION = 137;
 
 /** 계획 목표가 바뀌면 그 목표에 쌓인 공(credits)을 비운다: 다른 목표의 "덕분에"로 옮겨 붙지 않게 (PT37 약탈조원) */
 function retarget(clock: { target: string; credits?: unknown }, target: string): void {
@@ -685,7 +686,7 @@ export function createGameSchemas(s: Scenario) {
     lead: z.strictObject({ by: z.string(), why: z.string() }).nullable().default(null),
     /** 약속해 둔 동행 (12-380): 청을 받아들였지만 at에 합류한다. squad는 이끄는 사람이 데려올 사람, leads는 같은 계급인데 이 사람이 이끌기로 했는지 */
     pledges: z
-      .record(z.string(), z.strictObject({ at: z.number().int(), since: z.number().int(), why: z.string(), squad: z.array(z.string()).default([]), leads: z.string().nullable().default(null), untilZone: z.string().nullable().default(null), forHours: z.number().int().nullable().default(null) }))
+      .record(z.string(), z.strictObject({ at: z.number().int(), since: z.number().int(), why: z.string(), squad: z.array(z.string()).default([]), leads: z.string().nullable().default(null), untilZone: z.string().nullable().default(null), forHours: z.number().int().nullable().default(null), alone: z.string().nullable().default(null) }))
       .default({}),
     /** 구역마다 오늘 뒤진 횟수 (수색, 기획서 4.7) */
     /** 오늘 뒤진 곳: count는 뒤진 양(수색 범위가 있으면 deplete_minutes 단위, 12-355), hurt는 그날 그곳 수색으로 다쳤는지 (다시 다치지 않는다) */
@@ -1133,7 +1134,7 @@ export function createGameSchemas(s: Scenario) {
     z.strictObject({ type: z.literal("lead_set"), by: z.string(), why: z.string() }),
     z.strictObject({ type: z.literal("lead_cleared") }),
     /** 나중에 함께 나서기로 약속했다 (12-380). at에 합류하고, 하루 넘게 지나면 흐지부지된다 */
-    z.strictObject({ type: z.literal("companion_pledged"), characterId: z.string(), at: z.number().int(), why: z.string(), squad: z.array(z.string()), leads: z.string().nullable(), untilZone: z.string().nullable().optional(), forHours: z.number().int().nullable().optional() }),
+    z.strictObject({ type: z.literal("companion_pledged"), characterId: z.string(), at: z.number().int(), why: z.string(), squad: z.array(z.string()), leads: z.string().nullable(), untilZone: z.string().nullable().optional(), forHours: z.number().int().nullable().optional(), alone: z.string().nullable().optional() }),
     z.strictObject({ type: z.literal("companion_pledge_dropped"), characterId: z.string() }),
     /** 헤어졌다 (함께 다니는 이유가 끝났다) */
     z.strictObject({ type: z.literal("companion_left"), characterId: z.string(), reason: z.string().optional() }),
@@ -2093,7 +2094,7 @@ function reduce(state: GameState, next: GameState, event: GameEvent): GameState 
       next.lead = null;
       return next;
     case "companion_pledged":
-      next.pledges = { ...next.pledges, [event.characterId]: { at: event.at, since: state.time, why: event.why, squad: [...event.squad], leads: event.leads, untilZone: event.untilZone ?? null, forHours: event.forHours ?? null } };
+      next.pledges = { ...next.pledges, [event.characterId]: { at: event.at, since: state.time, why: event.why, squad: [...event.squad], leads: event.leads, untilZone: event.untilZone ?? null, forHours: event.forHours ?? null, alone: event.alone ?? null } };
       return next;
     case "companion_pledge_dropped":
       if (next.pledges?.[event.characterId]) {

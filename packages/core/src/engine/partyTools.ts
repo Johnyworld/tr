@@ -95,6 +95,7 @@ function allyExtras(ctx: ToolContext): string[] {
     const usedLooks = new Set(Object.values(now.characters).flatMap((c) => (c.extra ? [c.extra.look] : [])));
     const character = createExtraCharacter(content, template, { id, label: `우리 ${label} ${i + 1}`, zone: state.playerZone!, time: now.time, usedNames, usedLooks }, rng);
     store.append({ type: "extra_spawned", character });
+    noteFirstMeeting(ctx, id);
     out.push(id);
   }
   return out;
@@ -539,13 +540,13 @@ export function warConfessions(state: GameState, content: Content, rng: Rng, pri
   };
   const known: { fact: (z: string) => string; zone: string }[] = [];
   for (const party of state.parties.filter((x) => x.faction === fid && !x.done && x.size > 0).sort((a, b) => a.id.localeCompare(b.id))) {
-    known.push({ zone: party.goal, fact: (z) => `${name} 쪽 ${partyLabel(content, party)}이 ${zoneName(z)} 쪽으로 나가 있다고 포로가 털어놓았다` });
+    known.push({ zone: party.goal, fact: (z) => `${name} 쪽 ${josa(partyLabel(content, party), "이/가")} ${zoneName(z)} 쪽으로 나가 있다고 포로가 털어놓았다` });
   }
   for (const [id, clock] of Object.entries(state.clocks).sort(([a], [b]) => a.localeCompare(b))) {
     const plan = content.factions[fid]!.plans.find((x) => x.id === id);
     if (clock.factionId !== fid || plan?.kind === "shift") continue;
     const target = clock.target || frontierTarget(state, content, fid);
-    if (target) known.push({ zone: target, fact: (z) => `${name} 쪽이 ${zoneName(z)}을 칠 준비를 하고 있다고 포로가 털어놓았다` });
+    if (target) known.push({ zone: target, fact: (z) => `${name} 쪽이 ${josa(zoneName(z), "을/를")} 칠 준비를 하고 있다고 포로가 털어놓았다` });
   }
   const count = content.npcs[prisonerId] ? 2 : 1;
   return known.slice(0, count).map((k) => {

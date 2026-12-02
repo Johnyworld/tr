@@ -8,6 +8,9 @@ import { currentPlace, depthAt, doorLabel, placesIn, resolvePlace, zoneOf } from
 import { loadRealContent } from "../testing.ts";
 import { WorldManager } from "../world/manager.ts";
 import { coldDangerBy, feelsLike } from "./climate.ts";
+import { fireStorylet } from "./storyletTools.ts";
+import { EXTRA_CAST_PREFIX } from "../story/storylets.ts";
+import { firstMetAt } from "../game/acquaintance.ts";
 
 /** PT47·48 고침 (12-375) */
 const content = loadRealContent();
@@ -97,6 +100,22 @@ describe("PT48 설계 결정 (12-376)", () => {
     expect(doorLabel(s, w.content, road)).not.toContain(road.name);
   });
 
+  it("열린 이야기를 두고(ignore_story) 한 행동이 거절되면 이야기는 그대로 열려 있다 (12-378)", () => {
+    const w = world("role_l_wanderer");
+    w.runCheat("~goto a_base");
+    const s = w.state();
+    const all = placesIn(s, w.content, s.playerZone);
+    const inner = all.find((p) => depthAt(s, w.content, p.id) === 1 && p.near.some((n) => depthAt(s, w.content, n) === 0))!;
+    const outer = inner.near.find((n) => depthAt(s, w.content, n) === 0)!;
+    w.ctx().store.append({ type: "place_moved", from: s.playerPlace, to: outer });
+    const story = Object.values(w.content.storylets).find((x) => !x.ambush && Object.keys(x.cast).length === 0)!;
+    w.ctx().store.append({ type: "storylet_fired", storyletId: story.id, cast: {}, expiresAt: s.time + 120 } as never);
+    expect(w.state().activeStorylet?.id).toBe(story.id);
+    const r = w.executeTool("take_action", { ...NO_ACTION, intent: "담 안으로", place_to: doorNumberOrId(w, inner.id), ignore_story: true });
+    expect(r.ok).toBe(false);
+    expect(w.state().activeStorylet?.id).toBe(story.id);
+  });
+
   it("담 문을 지키는 무리의 담 안은 식구·손님이 아니면 시간 없이 거절한다", () => {
     const w = world("role_l_wanderer");
     w.runCheat("~goto a_base");
@@ -170,3 +189,36 @@ function doorNumberOrId(w: ReturnType<typeof world>, id: string): string {
   const s = w.state();
   return resolvePlace(s, w.content, id) ? id : `문${currentPlace(s, w.content)!.near.indexOf(id) + 1}`;
 }
+
+describe("PT49 고침 (12-378)", () => {
+  it("동행은 npc_presence leave로 내보내지 않는다", () => {
+    const w = world("role_a_grunt");
+    const s = w.state();
+    const mate = s.scene.present[0] ?? Object.keys(content.npcs).find((id) => zoneOf(s, w.content, id) === s.playerZone && !s.characters[id]?.dead)!;
+    if (!w.state().scene.present.includes(mate)) w.ctx().store.append({ type: "npc_entered", npcId: mate });
+    w.ctx().store.append({ type: "companion_joined", characterId: mate });
+    const r = w.executeTool("npc_presence", { npc_id: mate, action: "leave" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("companion_part");
+    expect(w.state().scene.present).toContain(mate);
+  });
+
+  it("이름을 밝히는 말(○○라고 했다)은 모르는 이름이어도 그대로 남는다", () => {
+    const w = world("role_a_grunt");
+    const s = w.state();
+    const stranger = Object.values(content.npcs).find((n) => !(s.known[s.playerId] ?? []).includes(n.id) && n.name.length >= 2)!;
+    w.recordSummary("scene", `그 사람이 자기가 ${stranger.name}${/[가-힣]/.test(stranger.name.at(-1)!) && (stranger.name.charCodeAt(stranger.name.length - 1) - 0xac00) % 28 ? "이라고" : "라고"} 했다.`);
+    expect(w.summaries({ kind: "scene" }).at(-1)!.text).toContain(stranger.name);
+  });
+
+  it("이야기가 만든 배역 엑스트라는 방금 처음 마주친 사람이다", () => {
+    const w = world("role_l_wanderer");
+    const story = Object.values(w.content.storylets).find((st) => Object.values(st.cast).some((r) => "extra" in r && r.extra && w.content.extras[r.extra]?.kind !== "infected" && w.content.extras[r.extra]?.kind !== "animal" && r.enter !== false) && Object.keys(st.cast).length === 1)!;
+    expect(story).toBeTruthy();
+    const key = Object.keys(story.cast)[0]!;
+    const tpl = (story.cast[key] as { extra: string }).extra;
+    fireStorylet(w.ctx(), story, { [key]: `${EXTRA_CAST_PREFIX}${tpl}` });
+    const ex = w.state().activeStorylet!.cast[key]!;
+    expect(firstMetAt(w.state(), w.content, ex)).toBe(w.state().time);
+  });
+});

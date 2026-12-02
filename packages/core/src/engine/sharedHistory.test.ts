@@ -54,7 +54,7 @@ describe("함께 겪은 일 (12-371)", () => {
     expect(text).not.toContain("다른 곳에 다녀왔다.");
   });
 
-  it("턴 요약 꼬리표는 행동 전 장면 사람으로, 장면 요약은 그사이 턴 요약 꼬리표를 합친다 (PT47·48)", () => {
+  it("턴 요약 꼬리표는 그 턴 내내 있던 사람으로, 장면 요약은 그 장면 동안 곁에 있던 사람을 합친다 (PT47·48·49)", () => {
     const w = createTestWorld("mcp");
     // 행동이 장면에 들인 사람에게 그 앞 일이 붙지 않는다
     const out = w.executeTool("take_action", { ...NO_ACTION, intent: "혼자 둘러본다", narration_summary: "혼자 창고를 둘러봤다." });
@@ -62,7 +62,11 @@ describe("함께 겪은 일 (12-371)", () => {
     w.executeTool("npc_presence", { npc_id: "npc_leader", action: "enter" });
     const turn = w.summaries({ kind: "turn" }).at(-1)!;
     expect(turn.people).not.toContain("npc_leader");
-    w.executeTool("take_action", { ...NO_ACTION, intent: "분대장과 말한다", narration_summary: "분대장과 순찰을 얘기했다." });
+    w.executeTool("take_action", { ...NO_ACTION, intent: "분대장과 말한다", narration_summary: "분대장이 다가왔다." });
+    // 직전 턴(혼자 둘러본 턴)이 시작될 때 없던 사람에게는 그 턴 요약이 붙지 않는다
+    expect(w.summaries({ kind: "turn" }).at(-1)!.people).not.toContain("npc_leader");
+    w.executeTool("take_action", { ...NO_ACTION, intent: "계속 말한다", narration_summary: "분대장과 순찰을 얘기했다." });
+    expect(w.summaries({ kind: "turn" }).at(-1)!.people).toContain("npc_leader");
     w.executeTool("npc_presence", { npc_id: "npc_leader", action: "leave" });
     w.recordSummary("scene", "분대장과 순찰 계획을 짰다.");
     expect(w.summaries({ kind: "scene" }).at(-1)!.people).toContain("npc_leader");
@@ -76,7 +80,7 @@ describe("함께 겪은 일 (12-371)", () => {
     const st = { ...s, known: { ...s.known, [s.playerId]: [...(s.known[s.playerId] ?? []), ...ids] }, scene: { ...s.scene, present: ids } };
     const text = describeSharedHistory(st, w.content, [at({ text: "둘과 함께 담을 고쳤다.", time: s.time, people: ids, zone: "elsewhere" })]);
     expect(text.split("둘과 함께 담을 고쳤다.").length - 1).toBe(1);
-    expect(text).toContain("위와 같은 일");
+    expect(text).toContain("줄과 같은 일");
   });
 
   it("한 구역에 오래 머물면 이번 머묾의 지난 장면 요약도 '전에 있었던 일'에 최근 것부터 든다 (PT48 h)", () => {

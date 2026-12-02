@@ -76,7 +76,7 @@ import { leaveRemainsForNewDeaths, livingIds, remainsHere } from "./remains.ts";
 import { personFactLines, personFacts } from "./personFacts.ts";
 import { PLACE_TOOLS } from "./placeTools.ts";
 import { fixedPlaceAway, hereWithMe, npcPlaceAt, placeById, sharesPlace, routineAway, sceneLeavesAt, knowsPlace } from "../rules/place.ts";
-import { zoneOf } from "../rules/place.ts";
+import { currentPlace, whereIs, zoneOf } from "../rules/place.ts";
 import { changeRelation } from "../rules/regard.ts";
 import { bagById, heldCount } from "../rules/bags.ts";
 
@@ -288,12 +288,21 @@ const npcPresence = defineTool({
         if (homeZone && state.playerZone && homeZone !== state.playerZone && !state.companions.includes(character.id) && !cast && !heldOf(character)) {
           return { ok: false, error: `${josa(name, "은/는")} 지금 ${content.locations[homeZone]?.name ?? homeZone}에 있어 이 장면에 들일 수 없다 (시간은 흐르지 않았다). 만나려면 그 구역으로 간다. 그 사람이 이리로 오는 일은 이야기로만 생긴다.` };
         }
+        // 갇힌 사람은 갇힌 곳에서만 만난다 (12-378, PT49 b: 수용소의 포로를 지휘소로 불러들였다). 주인공의 자리가 정해지지 않았으면 그대로
+        const jail = heldOf(character) ? whereIs(state, content, character.id)?.place : null;
+        const herePlace = currentPlace(state, content)?.id ?? null;
+        if (jail && herePlace && jail !== herePlace && !cast) {
+          const where = placeById(state, content, jail);
+          return { ok: false, error: `${josa(name, "은/는")} 갇혀 있어 이리로 올 수 없다 (시간은 흐르지 않았다). ${where && knowsPlace(state, content, state.playerZone, jail) ? `${where.name}(${jail})에 가야 만난다.` : "갇힌 곳으로 가야 만난다."}` };
+        }
       }
       enterScene(ctx, character.id);
       // 기다리던 구역에서 남겨 둔 동행을 들이면 다시 곁에 선다 (PT14 떠돌이: 들였는데도 기다림이 그대로라 구역을 옮기자 개를 잃었다)
       if (state.bonds?.[character.id]?.apart) store.append({ type: "companion_rejoined", characterId: character.id });
     } else {
       if (!present) return { ok: false, error: `${josa(name, "은/는")} 장면에 없습니다.` };
+      // 동행은 늘 함께 다닌다: 내보내려면 companion_part (12-378, PT49 a: 장면에서는 빠졌는데 동행 줄에 남았다)
+      if (state.companions.includes(character.id)) return { ok: false, error: `${josa(name, "은/는")} 동행이라 장면에서 빼지 않는다. 떨어지려면 companion_part(how: wait·errand·end)를 쓴다 (시간은 흐르지 않았다).` };
       store.append({ type: "npc_left", npcId: character.id });
     }
     const look = npc ? `${npc.look} 말투: ${npc.voice.style}` : extra!.look;
@@ -659,7 +668,7 @@ function storyStillOpen(before: GameState, name: string, ctx: ToolContext): stri
   const active = ctx.store.getState().activeStorylet;
   if (!STORY_SIDE_TOOLS.has(name) || !active || before.activeStorylet?.id !== active.id) return null;
   const storylet = storyletOf(ctx.store.getState(), ctx.content, active.id);
-  return storylet ? `(진행 중인 이야기 「${storyTitle(ctx.store.getState(), ctx.content, storylet)}」가 아직 열려 있다. 그 장면을 resolve_storylet으로 매듭짓거나 떠나는 서술을 잊지 않는다)` : null;
+  return storylet ? `(진행 중인 이야기 「${storyTitle(ctx.store.getState(), ctx.content, storylet)}」${josa(storyTitle(ctx.store.getState(), ctx.content, storylet), "이/가").slice(storyTitle(ctx.store.getState(), ctx.content, storylet).length)} 아직 열려 있다. 그 장면을 resolve_storylet으로 매듭짓거나 떠나는 서술을 잊지 않는다)` : null;
 }
 
 /** 이 tool로 무서운 것이 나타났으면(인물·이야기·전투) 공포가 오른 결과를 붙인다 (12-95) */

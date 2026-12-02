@@ -42,7 +42,7 @@ import { z } from "zod";
 import { knowsName, playerCalls, hasMet } from "../game/acquaintance.ts";
 import { withCharm } from "./charm.ts";
 import { changeRelation, storyRegard } from "../rules/regard.ts";
-import { enterScene } from "./extras.ts";
+import { enterScene, noteFirstMeeting } from "./extras.ts";
 import { changeStanding, gainMeritXp } from "./growth.ts";
 import type { Content, StoryletContent, StoryletEffect } from "../content/schemas.ts";
 import { BELIEF_SOURCE_LABELS } from "../game/belief.ts";
@@ -173,6 +173,8 @@ export function fireStorylet(ctx: ToolContext, storylet: StoryletContent, picked
     // 같은 틀의 다른 사람과 겉모습이 겹치지 않게 (12-262, PT17: 이야기 배역 감염체 둘이 같은 겉모습)
     const usedLooks = new Set(Object.values(now.characters).flatMap((c) => (c.extra ? [c.extra.look] : [])));
     store.append({ type: "extra_spawned", character: createExtraCharacter(content, template, { id: extraId, label, zone: now.playerZone, time: now.time, usedNames, usedLooks }, rng) });
+    // 장면에 든 배역 엑스트라도 처음 마주친 기억을 남긴다 (12-378, PT48·49: 이야기 배역이 "원래 알던 사이다"로 나왔다)
+    noteFirstMeeting(ctx, extraId);
     cast[key] = extraId;
     // 같이 갇힌 사람: 주인공을 가둔 무리의 포로로 (갇힘이 남기는 사람, 시간대가 바뀌어도 장면에 남는다)
     const held = heldOf(store.getState().characters[store.getState().playerId]);
@@ -243,7 +245,8 @@ export function createStoryletCheck(content: Content, options: { asleep?: boolea
     const window = storyletWindow(state, content, to);
     if (window === "closed") return null;
     // 자는 동안·이야기 사이 간격 안에는 급한 일만 (나머지는 그 뒤에 열린다)
-    const eligible = eligibleStorylets(state, content, to).filter((s) => storyletAllowed(state, content, s, window, to, { urgentOnly: options.asleep }));
+    // 즉흥 이야기 자리로 바뀔 이야기는 긴 활동을 끊지 않는다: 자리는 활동이 끝난 뒤 열린다 (12-378, PT48·49: 즉흥 자리만 열렸는데 "기다림이 끊겼다: 무언가 일이 생겼다")
+    const eligible = eligibleStorylets(state, content, to).filter((s) => storyletAllowed(state, content, s, window, to, { urgentOnly: options.asleep }) && !shouldImprovise(state, content, s, to));
     return eligible.length > 0 ? { kind: "storylet", detail: "일이 생겼다", at: to } : null;
   };
 }
@@ -511,10 +514,15 @@ export function maskUnknownNames(state: GameState, content: Content, text: strin
     // 앞말과 겹치는 호칭은 접는다 (C4, "규율반원 석중기에게" → "규율반원에게")
     let next = "";
     let last = 0;
-    for (const m of out.matchAll(new RegExp(`${escaped}(이었다|였다|이라는|라는|으로|로|이|가|은|는|을|를|과|와)?`, "g"))) {
+    for (const m of out.matchAll(new RegExp(`${escaped}(이었다|였다|이라는|라는|이라고|라고|으로|로|이|가|은|는|을|를|과|와)?`, "g"))) {
       next += out.slice(last, m.index);
       last = m.index! + m[0].length;
       const particle = m[1];
+      // 이름을 밝히는 말("자기가 ○○라고 했다")은 그 이름이 내용이라 그대로 둔다 (12-378, PT49 c: "자기가 대원라고 했다"로 망가졌다)
+      if (particle === "이라고" || particle === "라고") {
+        next += m[0];
+        continue;
+      }
       // 이름 자체가 내용이면 호칭으로 바꾸지 않고 가린다 (플레이 테스트 12: "윤채원이라는 이름" → "의무실 여자라는 이름")
       if ((particle === "이라는" || particle === "라는") && out.slice(last).startsWith(" 이름")) {
         next += "어떤 사람의";

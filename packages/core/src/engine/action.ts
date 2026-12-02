@@ -265,7 +265,7 @@ export function createTakeActionSchema(s: Scenario) {
       .string()
       .nullable()
       .default(null)
-      .describe(`이번 턴에 같은 구역 안의 다른 장소로 옮기면 그 장소 id (상태의 '이 구역의 장소', 즉흥 장소는 spawn_place로 만든 id). 주인공이 모르는 곳은 상태의 '문1'처럼 문 번호로 (들어서면 그곳을 안다). 구역 밖으로 나가는 길(road)도 장소다. 지금 자리의 이웃 장소로만 한 번에 한 칸(5분) 옮긴다: 이웃이 아니면 거절되고 거쳐 갈 칸을 알려 준다 (먼 곳은 한 칸씩 여러 번). 구역을 옮기는 move_to와 함께 쓰지 않는다. 아니면 null`),
+      .describe(`이번 턴에 같은 구역 안의 다른 장소로 옮기면 그 장소 id (상태의 '이 구역의 장소', 즉흥 장소는 spawn_place로 만든 id). 주인공이 모르는 곳은 상태의 '문1'처럼 문 번호로 (들어서면 그곳을 안다). 구역 밖으로 나가는 길(road)도 장소다. 아는 장소로 이어진 곳은 한 번에 가며 가운데 칸을 하나씩 지나간다 (칸마다 5분, 지나는 칸에 일이 생기면 그 칸에서 멈춘다). 모르는 칸을 거쳐야 하거나 적 땅이면 이웃으로 한 칸씩: 이웃이 아니면 거절되고 거쳐 갈 칸을 알려 준다. 구역을 옮기는 move_to와 함께 쓰지 않는다. 아니면 null`),
     with: z
       .array(z.string())
       .default([])
@@ -613,9 +613,11 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     return { ok: false, error: "매복에 걸려 붙들려 있다. 그냥 걸어 나갈 수 없다: resolve_storylet으로 고르거나, 뿌리치고 달아나려면 move_to와 함께 check(달아나기·맞서기 판정과 위험)를 건다 (시간은 흐르지 않았다)." };
   }
   // 외면 (플레이 테스트 13): 효과 없이 지나간다. 자리를 옮기며 외면하면 아래에서 떠나는 선택지로 푼다
+  // 상태를 바꾸는 일은 모든 거절 검사 뒤(turn_started 직전)에 한다 (12-378, PT49 a: 거절된 호출의 ignore_story가 이야기를 이미 끝냈다)
+  const afterChecks: (() => void)[] = [];
   if (start.activeStorylet && input.ignore_story && !input.move_to) {
     const s0 = storyletOf(start, content, start.activeStorylet.id);
-    endActiveStorylet(ctx, "외면했다");
+    afterChecks.push(() => void endActiveStorylet(ctx, "외면했다"));
     const title = s0 ? storyTitle(start, ctx.content, s0) : start.activeStorylet.id;
     // 아래 leftLines보다 먼저 정해지므로 따로 담아 둔다
     ignoredLine = `이야기 "${title}"${josa(title, "을/를").slice(title.length)} 모른 척했다. 그 일은 그대로 지나갔다 (이야기 속 사람들은 그것을 기억할 수 있다).`;
@@ -630,9 +632,9 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   const escaping = !!input.move_to && !!heldOf(player);
   if (ignoredLine) leftLines.push(ignoredLine);
   // 자리를 뜨는 것(옮겨 가기)과 길 위 장면을 두고 하는 일만 외면 선택지로 푼다
-  if (store.getState().activeStorylet && (!!input.move_to || onRoad) && !escaping && !incapacitatingSymptom(scenario, player)) leftLines.push(...walkAwayFromStory(ctx, start));
+  if (start.activeStorylet && !(input.ignore_story && !input.move_to) && (!!input.move_to || onRoad) && !escaping && !incapacitatingSymptom(scenario, player)) afterChecks.push(() => void leftLines.push(...walkAwayFromStory(ctx, start)));
   // 혼란은 그 자리의 일이다: 자리를 옮기거나 오래 쉬면 가신다 (플레이 테스트 11: 매복의 혼란이 14시간 잠 뒤 판정에 붙었다)
-  if (long && isConfused(start, start.playerId)) store.append({ type: "confusion_changed", characterId: start.playerId, on: false });
+  if (long && isConfused(start, start.playerId)) afterChecks.push(() => void store.append({ type: "confusion_changed", characterId: start.playerId, on: false }));
   // 잠입 중 (12-154): 옮기거나 오래 머물지 않는다. 잠입은 infiltrate로 (빠지기부터)
   if (start.infiltration && (input.move_to || (input.activity && ["sleep", "rest", "wait", "guard_duty", "search", "work"].includes(input.activity.kind)))) {
     return { ok: false, error: "잠입 중이다. 옮기거나 오래 머물려면 먼저 infiltrate leave로 빠져나온다." };
@@ -686,6 +688,8 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   const inBattle = start.battle !== null;
   // 물건 (기획서 4.8): 공격은 손에 든 무기로, 탄약이 있어야 쏜다. 제작·수리는 재료와 판정. 너무 무거우면 옮겨 가지 못한다
   const gearRules = content.scenario.gear;
+  // 공격 판정(사격·근접전)에 opponent만 넣고 target이 없으면 치지 않은 판정(막아서기·버티기)이 된다: 결과에 알린다 (12-378, PT49 c: 엽총을 세 번 쐈는데 탄·소리·피해가 없었다)
+  const unaimed = !!input.check && !!gearRules && !inBattle && gearRules.attack_moves.includes(input.check.move) && !!input.check.opponent && !input.target;
   const attacking = !!input.check && !!gearRules && ((!!input.target && input.check.target_harm !== "none") || (inBattle && gearRules.attack_moves.includes(input.check.move)));
   // 맨손으로 치면 손에 든 무기는 이 판정에 쓰지 않는다 (12-256, PT15 졸병: 주먹을 날렸는데 "+1(야구방망이)")
   const fighter = input.check?.unarmed ? { ...player, equipped: { ...player.equipped, weapon: null } } : player;
@@ -834,7 +838,8 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   // 무력화된 상대는 더 맞서지 못한다: 맞서는 판정을 받지 않는다 (PT22 하얀매: 무력화된 감염체를 다시 치다 빗나가자 그것이 상대의 몫을 얹어 치명상을 냈다)
   {
     const fightMoves = scenario.opposition?.harm?.moves ?? [];
-    const foeId = input.check?.opponent ?? (input.check && fightMoves.includes(input.check.move) ? input.target : null);
+    // 싸우는 판정만 막는다: 위협·교섭처럼 말로 하는 판정은 묶인 포로·쓰러진 사람에게도 건다 (12-378, PT49 b: 포로 이송의 위협 판정에 포로를 걸 수 없었다)
+    const foeId = input.check && fightMoves.includes(input.check.move) ? (input.check.opponent ?? input.target) : null;
     const foe = foeId ? start.characters[foeId] : undefined;
     if (foe && !foe.dead && isIncapacitated(content, foe)) return { ok: false, error: `${josa(playerCalls(start, content, foe.id), "은/는")} 이미 무력화돼 맞서지 못한다. 끝내려면 handle_prisoner(action: kill, 사람이면 knock_out도), 지닌 것은 transfer_item으로 뒤진다 (시간은 흐르지 않았다).` };
   }
@@ -867,7 +872,7 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     // 담 문을 지키는 무리의 담 안은 식구·손님이 아니면 그냥 들지 못한다 (12-376 사용자 결정). 판정을 걸고 몰래 넘는 것은 된다
     if (to && !input.check) {
       const closed = gateClosedTo(start, content, depthAt(start, content), depthAt(start, content, to.id));
-      if (closed) return { ok: false, error: `${closed}의 담 안은 식구나 손님이 아니면 그냥 들어갈 수 없다. 문지기와 이야기해 들어갈 허락을 받거나, 몰래 넘으려면 판정(check)을 건다 (시간은 흐르지 않았다).` };
+      if (closed) return { ok: false, error: `${closed}의 담 안은 식구나 손님이 아니면 그냥 들어갈 수 없다. 손님으로 드는 것은 그 무리의 이야기가 연다 (문지기와 말을 나눠도 그것만으로는 들여보내지 않는다). 몰래 넘으려면 판정(check)을 건다 (시간은 흐르지 않았다).` };
     }
     // 아는 장소로 이어진 길이면 한 번에 가되 가운데 칸을 하나씩 지나간다 (12-376 사용자 결정, PT48: 칸마다 호출이 하나씩 들었다). 적 땅은 그대로 한 칸씩
     const via = herePlace && to && stepsBetween(start, content, herePlace.id, to.id) > 1 && !hostileHere(ctx) ? knownPath(start, content, herePlace.id, to.id) : null;
@@ -881,7 +886,7 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
       const open = next.filter((p) => !p.gate && !p.kinds.includes("gate"));
       const via = (open.length ? open : next).map((p) => (doors.some((d) => d.id === p.id) ? doorLabel(start, content, p) : `${p.id}(${p.name})`)).join(" 또는 ");
       const hostile = hostileHere(ctx);
-      return { ok: false, error: `${hostile ? "적 땅에서는 " : ""}이웃 장소로 한 칸씩 지나간다: ${to.name}로 가려면 먼저 ${via || "이웃 장소"}를 거친다${Number.isFinite(left) ? ` (${left}칸)` : ""}.${hostile ? " 몰래 가려면 infiltrate" : ""} (시간은 흐르지 않았다).` };
+      return { ok: false, error: `${hostile ? "적 땅에서는 " : ""}이웃 장소로 한 칸씩 지나간다: ${josa(to.name, "으로/로")} 가려면 먼저 ${via || "이웃 장소"}를 거친다${Number.isFinite(left) ? ` (${left}칸)` : ""}.${hostile ? " 몰래 가려면 infiltrate" : ""} (시간은 흐르지 않았다).` };
     }
     // 이번 행동이 겨누는 사람은 함께 간다 (옮긴 자리에서 그 사람에게 이번 행동을 한다)
     // 따돌리려는 은밀의 상대는 함께 가지 않는다: 실패하면 쫓아온다 (PT15 분대장: 따돌리려던 감염체가 판정 전에 "함께 왔다")
@@ -911,6 +916,8 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
       return { ok: false, error: `바로 앞 이동에 함께 온 사람이 있다: ${names}. 이번에도 데려가면 with에, 두고 가면 leave에 넣고 다시 부른다 (시간은 흐르지 않았다).` };
     }
   }
+  for (const f of afterChecks) f();
+  if (unaimed) leftLines.push(`(target이 없어 ${josa(playerCalls(start, content, input.check!.opponent!), "을/를")} 치지 않은 판정이다: 막아서거나 버틴 것으로 서술한다. 치려면 target에 그 사람을 넣고 check.target_harm으로 노리는 피해를 정한다)`);
   store.append({ type: "turn_started", turn: start.turn + 1, input: input.intent });
   const settingDisplays: ToolDisplayEvent[] = [];
   // 설정 거스르기 (공통 규칙 16): 굴려서 해내지 못하면 이 행동은 일어나지 않는다 (장소 옮기기도, PT14)
@@ -1004,6 +1011,15 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   }
 
   // 장소 옮기기: 거절할 일을 모두 거른 뒤에 옮긴다 (막힌 행동의 이동·시간이 남지 않게)
+  // 장소를 옮기며 우리 포로를 데려가도 묶은 채 끌고 가는 포로로 (12-378, PT49 b: 꺼내는 길목에서 동행에도 끌고 가는 포로에도 없었다)
+  if (placeMove) {
+    for (const id of input.with.filter(ownCaptive)) {
+      store.append({ type: "npc_released", npcId: id });
+      store.append({ type: "npc_entered", npcId: id });
+      store.append({ type: "companion_joined", characterId: id, kind: "prisoner" });
+      lines.push(`${josa(playerCalls(store.getState(), content, id), "을/를")} 묶은 채 꺼내 끌고 간다.`);
+    }
+  }
   if (placeMove) lines.push(movePlace(ctx, placeMove.to, placeMove.along, placeMove.involved, input.check ? [input.check.opponent, ...Object.values(start.activeStorylet?.cast ?? {}), ...fightMembersHere(start)].filter((id): id is string => !!id) : [], input.with, passing));
   for (const id of arriving) {
     if (store.getState().scene.present.includes(id)) continue;
@@ -1501,6 +1517,8 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
       const receiver = input.target && input.target !== start.playerId && s0.scene.present.includes(input.target) && !s0.characters[input.target]?.dead ? input.target : null;
       m.requirements.forEach((r, i) => {
         if (!("deliver" in r) || (m.progress[i] ?? 0) >= 1) return;
+        // 받을 사람이 없는 판정은 짐과 상관없다 (12-378, PT49 a: 혼자 한 경계 판정에 "짐은 넘기지 못했다")
+        if (!receiver && missed) return;
         if (missed) {
           // 실제로 지닌 수로 말한다 (12-262, PT17 분대장: 이미 건넸는데 "아직 지니고 있다")
           const held = store.getState().characters[start.playerId]!.inventory[r.deliver] ?? 0;

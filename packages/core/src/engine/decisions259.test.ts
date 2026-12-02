@@ -39,6 +39,9 @@ describe("믿음 글 (12-259)", () => {
     const id = "a_gicheol_scout";
     const zone = w.state().characters[id]!.captive!.zone;
     w.runCheat(`~goto ${zone}`);
+    // 갇힌 사람은 갇힌 곳에서만 만난다 (12-378)
+    const jail = whereIs(w.state(), content, id)?.place;
+    if (jail) w.ctx().store.append({ type: "place_moved", from: w.state().playerPlace, to: jail });
     const r = w.executeTool("npc_presence", { npc_id: id, action: "enter" });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     expect(heldSeenZone(w.state(), id)).toBe(zone);

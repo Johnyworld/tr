@@ -15,7 +15,6 @@ import type { GameState } from "../game/state.ts";
 import { gameOptionsPatchSchema, setGameOptions } from "../engine/storyletTools.ts";
 import type { GameRepository } from "../persistence/repository.ts";
 import { formatTime } from "../rules/time.ts";
-import { playerCalls } from "../game/acquaintance.ts";
 import { maskUnknownNames } from "../engine/storyletTools.ts";
 import { describePlayerSections, type SceneSection } from "../engine/context.ts";
 import { GEAR_SLOTS, equippedItem } from "../engine/gear.ts";
@@ -242,12 +241,19 @@ export class GameWorld {
     const screen = this.#fromScreen;
     // 화면에서 한 일은 이 tool이 바꾸기 전에 셈한다 (GM이 한 일이 섞이지 않게)
     const screenNote = screen ? "" : this.#takeScreenNote();
-    // 턴 요약의 꼬리표는 행동 *전*의 장면 사람으로 (PT47·48: 행동으로 막 들어온 사람에게 앞 일이 붙었다)
-    const before = { turn: this.state().turn, time: this.state().time, people: [...this.state().scene.present] };
+    // 턴 요약(narration_summary)은 *직전 턴*의 서술이다. 꼬리표는 직전 take_action 시작 때와 이번 시작 때 모두 장면에 있던 사람으로 (12-378, PT49 c·d:
+    // 직전 턴 결과로 들어온 이야기 배역·그사이 spawn한 사람·임무 짝에게 앞 일이 붙었다). 세션을 새로 열었으면 이번 시작 때 사람만
+    const startPeople = [...this.state().scene.present];
+    const prevStart = name === "take_action" ? this.#lastTurnPeople : null;
+    const before = { turn: this.state().turn, time: this.state().time, people: prevStart ? startPeople.filter((id) => prevStart.includes(id)) : startPeople };
     const seenBefore = visibleOf(this.state(), this.content);
     const tracked = this.#tracked(() => executeTool(name, input, this.ctx()));
     let outcome = tracked.value;
     // 거절된 행동의 요약·의도는 남기지 않는다 (플레이 테스트 13: 오류로 막힌 탈출이 일지에 "빠져나왔다"로 남았다)
+    if (outcome.ok && name === "take_action") {
+      this.#lastTurnPeople = startPeople;
+      for (const id of startPeople) this.#sceneAttendees.add(id);
+    }
     if (outcome.ok && name === "take_action" && input && typeof input === "object") {
       const { intent, narration_summary } = input as { intent?: unknown; narration_summary?: unknown };
       // 웹 앱 모드는 GM 루프가 서술을 직접 저장하므로 narration_summary는 MCP 모드에서만 쓴다
@@ -330,6 +336,11 @@ export class GameWorld {
    */
   #sceneNudge: { sceneCount: number; calls: number; zone: string | null; saidAt: number | null } | null = null;
 
+  /** 직전 take_action을 시작할 때 장면에 있던 사람 (턴 요약 꼬리표, 12-378). 세션 안에서만 */
+  #lastTurnPeople: string[] | null = null;
+  /** 마지막 장면 요약 뒤로 take_action을 시작할 때 장면에 한 번이라도 있던 사람 (장면 요약 꼬리표, 12-378). 세션 안에서만 */
+  #sceneAttendees = new Set<string>();
+
   /** 장면 요약을 남길 때인지: 마지막 장면 요약 뒤로 턴이 많이 쌓였거나 구역이 바뀌었으면 한 줄. 한 번 알린 뒤에는 SCENE_NUDGE_AGAIN 턴 간격 */
   #sceneSummaryNudge(): string | null {
     const sceneCount = this.summaries({ kind: "scene" }).length;
@@ -347,24 +358,21 @@ export class GameWorld {
   }
 
   /**
-   * 요약을 남긴다. 꼬리표(12-371): 턴 요약은 행동 전 장면 사람(at.people)에, 행동 뒤 장면에 있고 요약에 이름이 나오는 사람을 더한다.
+   * 요약을 남긴다. 꼬리표(12-371): 턴 요약은 그 턴 내내 장면에 있던 사람(at.people, executeTool이 정한다).
    * 장면 요약은 지금 장면 사람에, 마지막 장면 요약 뒤 턴 요약들의 꼬리표를 더한다 (PT47: 여러 장면을 줄일 때 함께한 사람이 빠졌다)
    */
   recordSummary(kind: TurnSummary["kind"], raw: string, at?: { turn: number; time: number; people?: readonly string[] }): void {
     const state = this.state();
     // 주인공이 이름을 모르는 사람은 호칭으로 남긴다 (12-375, PT48 a: GM 지침에서 본 "최선희"가 일지에 남았다)
     const text = maskUnknownNames(state, this.content, raw.trim());
+    // 요약에 이름만 나온 사람은 더하지 않는다 (PT49 a·c: 그 자리에 없던 사람에게 장면이 붙었다)
     const people = new Set<string>(at?.people ?? state.scene.present);
-    if (at?.people) {
-      for (const id of state.scene.present) {
-        if (people.has(id) || !state.characters[id]) continue;
-        const names = [state.characters[id]!.name, playerCalls(state, this.content, id)].filter((n) => n.length >= 2);
-        if (names.some((n) => text.includes(n))) people.add(id);
-      }
-    }
     if (kind === "scene") {
       const all = this.summaries();
       for (let i = all.length - 1; i >= 0 && all[i]!.kind !== "scene"; i--) for (const id of all[i]!.people ?? []) people.add(id);
+      // 그 장면 동안 한 번이라도 곁에 있던 사람 (PT49 c 고칠 안)
+      for (const id of this.#sceneAttendees) people.add(id);
+      this.#sceneAttendees = new Set();
     }
     this.#repo.appendSummary({
       kind,

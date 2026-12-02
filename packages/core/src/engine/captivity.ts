@@ -26,7 +26,7 @@ import { learned } from "../rules/skill.ts";
 import { hearNews } from "../rules/news.ts";
 import { protectedFromWorld } from "../rules/company.ts";
 import { killQuestGiver } from "../rules/request.ts";
-import { currentPlace, jailFor, jailIn, knowsPlace, placeById, unknownDoors, whereIs } from "../rules/place.ts";
+import { currentPlace, jailFor, jailIn, placesIn, knowsPlace, placeById, unknownDoors, whereIs } from "../rules/place.ts";
 import { againstSetting } from "../rules/self.ts";
 import { changeCondition, isIncapacitated } from "./body.ts";
 import { alarmIfInfiltrating } from "./infiltration.ts";
@@ -278,8 +278,11 @@ export function describeCaptivityForGm(state: GameState, content: Content): stri
  */
 function confessions(state: GameState, content: Content, meId: string, t: { id: string; factionId: string }, count: number, exact: boolean) {
   const known = new Set((state.beliefs[meId] ?? []).map((b) => b.fact));
+  // 심문하는 쪽 무리 자신의 사정은 털어놓을 거리가 아니다 (12-378, PT49 b: 청솔 포로가 붉은연합 탄약 사정을 털어놓았다)
+  const mine = state.characters[meId]?.factionId;
+  const mineName = mine ? content.factions[mine]?.name : undefined;
   const facts = (state.beliefs[t.id] ?? [])
-    .filter((b) => !known.has(b.fact))
+    .filter((b) => !known.has(b.fact) && !(mineName && b.fact.includes(mineName)))
     .sort((a, b) => (b.topic === "war" ? 1 : 0) - (a.topic === "war" ? 1 : 0))
     .slice(0, count)
     .map((b) => ({ fact: b.fact, accuracy: exact ? b.accuracy : ("approximate" as const), topic: b.topic }));
@@ -366,11 +369,19 @@ function bindPrisoner(input: { target: string }, ctx: ToolContext): ToolOutcome 
   }
   store.append({ type: "companion_joined", characterId: t.id, kind: "prisoner" });
   const name = playerCalls(state, content, t.id);
+  // 묶으면 무기는 묶은 사람이 거둔다 (12-378, PT49 b: 끌려가는 포로가 소총을 지닌 채였다)
+  const taken: string[] = [];
+  for (const [itemId, qty] of Object.entries(store.getState().characters[t.id]?.inventory ?? {})) {
+    if (qty > 0 && content.items[itemId]?.weapon) {
+      store.append({ type: "item_transferred", from: t.id, to: state.playerId, itemId, quantity: qty });
+      taken.push(`${content.items[itemId]?.name ?? itemId}${qty > 1 ? ` ×${qty}` : ""}`);
+    }
+  }
   // 이미 우리 무리의 거점이면 그 자리에서 가둔다
   const delivered = deliverPrisoners(ctx);
   return {
     ok: true,
-    resultText: `${josa(name, "을/를")} 묶었다. ${delivered.length ? delivered.join(" ") : "끌고 다닌다 (우리 무리의 거점에 닿으면 우리 무리의 포로가 된다)."}`,
+    resultText: `${josa(name, "을/를")} 묶었다.${taken.length ? ` 지니고 있던 ${josa(taken.join(", "), "을/를")} 거뒀다.` : ""} ${delivered.length ? delivered.join(" ") : store.getState().characters[state.playerId]?.factionId ? "끌고 다닌다 (우리 무리의 거점에 닿으면 우리 무리의 포로가 된다)." : "끌고 다닌다 (무리가 없어 가둘 곳은 없다. 심문하거나 풀어 줄 수 있다)."}`,
     display: { type: "presence", npcName: name, action: "enter" },
   };
 }
@@ -572,11 +583,20 @@ export function deliverPrisoners(ctx: ToolContext): string[] {
   const state = store.getState();
   const me = state.characters[state.playerId];
   const zone = state.playerZone;
-  if (!me?.factionId || !zone || content.locations[zone]?.kind !== "base" || !ownedBy(state, zone, me.factionId)) return [];
+  // 우리 거점, 또는 우리 땅의 가두는 곳(수용소)이 있는 구역에서 넘긴다 (12-378, PT49 b: 우리 수용소가 있는 물류창고에서도 넘겨지지 않았다)
+  const holds = content.locations[zone ?? ""]?.kind === "base" || (!!zone && placesIn(state, content, zone).some((p) => p.jail));
+  if (!me?.factionId || !zone || !holds || !ownedBy(state, zone, me.factionId)) return [];
   const lines: string[] = [];
   for (const id of state.companions) {
     if (state.bonds[id]?.kind !== "prisoner") continue;
     captureNpc(ctx, id, me.factionId, zone);
+    // 내가 가뒀으니 어디 붙잡혀 있는지 안다: 옛 장소 기억은 지운다 (PT49 b: 옮긴 포로가 옛 장소에 붙잡혀 있다고 남았다)
+    {
+      const now = store.getState();
+      for (const b of now.beliefs[now.playerId] ?? []) if (b.topic?.startsWith(`held_seen:${id}@`)) store.append({ type: "belief_dropped", characterId: now.playerId, beliefId: b.id });
+      const after = store.getState();
+      store.append({ type: "belief_added", characterId: after.playerId, belief: { id: `b_${after.nextBeliefNo}`, fact: `${josa(playerCalls(after, content, id), "은/는")} ${content.locations[zone]?.name ?? zone}에 붙잡혀 있다`, source: "seen", accuracy: "exact", learnedAt: after.time, topic: heldSeenTopic(id, zone) } });
+    }
     lines.push(`끌고 온 ${josa(playerCalls(state, content, id), "을/를")} 거점에 가뒀다. 이제 우리 무리의 포로다 (handle_prisoner).`);
     // 포로 이송 임무 (12-376): 포로가 우리 거점에 닿아야 채워진다
     const m = activeMissionOf(store.getState().missions, state.playerId);

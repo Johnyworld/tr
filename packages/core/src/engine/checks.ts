@@ -114,6 +114,8 @@ export function rollPlayerCheck(
   const companion = actor.id === state.playerId ? companionSkillMod(state, content, input.move) : 0;
   // 곁의 사람이 돕는다 (공통 규칙 8, rules/company.ts)
   // 마음의 굴림(마음 다잡기·설정 거스르기)은 혼자 한다 (PT15 분대장: 자존심을 거스르는 굴림에 맞선 사람이 "도움 +1"을 줬다)
+  // 끌고 가는 포로는 with에 있어도 돕지 않는다 (12-378, PT49 b: 묶인 포로가 "도울 사람"으로 나왔다)
+  options = { ...options, allies: (options.allies ?? []).filter((id) => state.bonds[id]?.kind !== "prisoner") };
   const helper = actor.id === state.playerId && !options.reaction ? helperFor(state, content, input.move, options.allies ?? [], [input.opponent, options.target && !(options.allies ?? []).includes(options.target) ? options.target : null]) : null;
   const squad = helper?.bonus ?? 0;
   const skill = base + traitSkillMod(content, actor, input.move) + Math.max(companion, squad);

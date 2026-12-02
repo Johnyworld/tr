@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { GameEvent } from "../game/state.ts";
 import { fromFactionHeld } from "../rules/entrusted.ts";
-import { currentPlace, depthAt, doorLabel, placesIn, resolvePlace, zoneOf } from "../rules/place.ts";
+import { currentPlace, depthAt, doorLabel, placesIn, resolvePlace, whereIs, zoneOf } from "../rules/place.ts";
 import { loadRealContent } from "../testing.ts";
 import { WorldManager } from "../world/manager.ts";
 import { coldDangerBy, feelsLike } from "./climate.ts";
@@ -220,5 +220,40 @@ describe("PT49 고침 (12-378)", () => {
     fireStorylet(w.ctx(), story, { [key]: `${EXTRA_CAST_PREFIX}${tpl}` });
     const ex = w.state().activeStorylet!.cast[key]!;
     expect(firstMetAt(w.state(), w.content, ex)).toBe(w.state().time);
+  });
+});
+
+describe("PT49 설계 결정 (12-379)", () => {
+  const worldRoll = (roleId: string, roll: number) => new WorldManager({ savesDir: mkdtempSync(join(tmpdir(), "trpg-379-")), content, rngFactory: () => () => roll }).create("mcp", roleId, choice);
+
+  it("담 문을 몰래 넘다 실패하면 들어가지 못하고 행적이 남는다", () => {
+    const w = worldRoll("role_l_wanderer", 0);
+    w.runCheat("~goto a_base");
+    const s = w.state();
+    const all = placesIn(s, w.content, s.playerZone);
+    const inner = all.find((p) => depthAt(s, w.content, p.id) === 1 && p.near.some((n) => depthAt(s, w.content, n) === 0))!;
+    const outer = inner.near.find((n) => depthAt(s, w.content, n) === 0)!;
+    w.ctx().store.append({ type: "place_moved", from: s.playerPlace, to: outer });
+    const deeds = Object.keys(w.state().deeds).length;
+    const r = w.executeTool("take_action", { ...NO_ACTION, intent: "담을 몰래 넘는다", place_to: doorNumberOrId(w, inner.id), check: { move: "stealth", stat: "agility", difficulty: "hard", harm_on_failure: "none", harm_cause: "" } });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(r.ok ? r.resultText : "").toContain("들어가지 못하고");
+    expect(w.state().playerPlace).toBe(outer);
+    expect(Object.keys(w.state().deeds).length).toBe(deeds + 1);
+  });
+
+  it("포로 임무가 없고 간부도 아니면 우리 포로를 꺼내 가지 못한다", () => {
+    const w = world("role_c_squad_leader");
+    const s0 = w.state();
+    const captive = Object.values(s0.characters).find((c) => !c.dead && c.captive?.by === s0.characters[s0.playerId]!.factionId)!;
+    expect(captive).toBeTruthy();
+    w.runCheat(`~goto ${captive.captive!.zone}`);
+    const jail = whereIs(w.state(), w.content, captive.id)!.place!;
+    w.ctx().store.append({ type: "place_moved", from: w.state().playerPlace, to: jail });
+    w.ctx().store.append({ type: "npc_entered", npcId: captive.id });
+    const to = currentPlace(w.state(), w.content)!.near.find((id) => resolvePlace(w.state(), w.content, id))!;
+    const r = w.executeTool("take_action", { ...NO_ACTION, intent: "포로를 데리고 나간다", place_to: to, with: [captive.id] });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("명령 없이 포로를 꺼낼 수 없다");
   });
 });

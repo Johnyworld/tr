@@ -71,7 +71,7 @@ import { rollPlayerCheck } from "./checks.ts";
 import { recordDeed, spottedEntering } from "./reputationTools.ts";
 import { runAfterTimeAdvance } from "./turnStart.ts";
 import { chaseParties, fightMembersHere } from "./partyTools.ts";
-import { SQUAD_REPORT_PREFIX } from "./command.ts";
+import { SQUAD_REPORT_PREFIX, sitsOnCouncil } from "./command.ts";
 import { activeMissionOf, atMissionPlace, commanderOf as commanderIdOf, MISSION_CHECK_TRIES, MISSION_FAIL_MINUTES } from "../game/missions.ts";
 import { neighbors } from "../sim/war.ts";
 import { endBattle, playBattleRound, validateBattleAction } from "./battleTools.ts";
@@ -95,7 +95,7 @@ import type { GameState } from "../game/state.ts";
 import type { Content } from "../content/schemas.ts";
 import { hurtResentment, reduceHarm, wrongedResentment } from "../rules/damage.ts";
 import { enterScene } from "./extras.ts";
-import {searchSpot, knownPath, depthAt, comesAlong, undecidedWalkers, pursuers, directionTo, knowsZone, roadTo, currentPlace, nearestRoad, peopleAt, placeById, placeChoices, resolvePlace, unknownDoors, doorLabel, knowsPlace, stepsBetween, whereIs, npcPlaceAt, type Place, whereLabel, arrivalPlace, movePlayer } from "../rules/place.ts";
+import {searchSpot, knownPath, depthAt, zoneOf, comesAlong, undecidedWalkers, pursuers, directionTo, knowsZone, roadTo, currentPlace, nearestRoad, peopleAt, placeById, placeChoices, resolvePlace, unknownDoors, doorLabel, knowsPlace, stepsBetween, whereIs, npcPlaceAt, type Place, whereLabel, arrivalPlace, movePlayer } from "../rules/place.ts";
 
 /**
  * 턴 진행의 유일한 입구 (기획서 11.6 take_action). 두 플레이 모드가 같은 함수를 쓴다.
@@ -454,6 +454,31 @@ function somethingHere(ctx: ToolContext): boolean {
   const window = storyletWindow(state, content, state.time);
   if (window === "closed") return false;
   return eligibleStorylets(state, content).some((st) => (!!st.when.places?.length || !!st.when.place_kinds?.length) && storyletAllowed(state, content, st, window, state.time));
+}
+
+/** 담 문을 몰래 넘은 결과 (12-379): 실패면 넘던 자리로 되돌아가고 그 무리 보초가 본 행적, 대가 있는 성공이면 반쯤 누가 봤다 */
+function settleGateSneak(ctx: ToolContext, sneak: { from: string | null; owner: string }, outcome: CheckOutcome): string[] {
+  const { store, content, rng } = ctx;
+  if (outcome === "success") return [];
+  const s = store.getState();
+  const zone = s.playerZone!;
+  const name = content.factions[sneak.owner]?.name ?? sneak.owner;
+  // 본 사람: 그 무리 사람 가운데 이 구역에 있는 사람 (장면에 있으면 먼저)
+  const guard = [...s.scene.present, ...Object.keys(s.characters)].find((id) => {
+    const c = s.characters[id];
+    return !!c && !c.dead && id !== s.playerId && c.factionId === sneak.owner && !heldOf(c) && (s.scene.present.includes(id) || zoneOf(s, content, id) === zone);
+  });
+  const seen = outcome === "miss" || rng() < 0.5;
+  const out: string[] = [];
+  if (outcome === "miss") {
+    movePlayer(ctx, { zone, place: sneak.from }, "walk");
+    out.push(`담을 넘다 ${name} 보초에게 들켰다: 들어가지 못하고 담 밖으로 물러났다.`);
+  }
+  if (seen) {
+    recordDeed(ctx, { summary: `${name}의 담을 몰래 넘으려 했다`, tags: ["deceit"], severity: 1, privacy: "semi_private", noisy: false }, guard ? { npcId: guard, source: "seen" } : undefined);
+    if (outcome === "partial") out.push(`담은 넘었지만 ${name} 쪽 누군가 본 것 같다 (행적으로 남았다).`);
+  }
+  return out;
 }
 
 function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved: readonly string[] = [], pending: readonly string[] = [], walking: readonly string[] = [], passing: readonly Place[] = []): string {
@@ -852,6 +877,7 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   // 검증은 모두 상태를 바꾸기 전에 한다 (PT14 동무조: 들인 사람을 target으로 둔 place_to가 그 사람을 장면에서 빼 다음 호출이 오류가 됐다)
   let placeMove: { to: Place | null; along: string[]; involved: string[] } | null = null;
   let passing: Place[] = [];
+  let gateSneak: { from: string | null; owner: string } | null = null;
   if (input.place_to !== null) {
     if (input.move_to) return { ok: false, error: "구역을 옮기는 move_to와 장소를 옮기는 place_to는 함께 쓰지 않는다. 구역을 옮긴 뒤 다음 행동에서 장소를 고른다 (시간은 흐르지 않았다)." };
     // 잠입 중에는 잠입으로만 들고 난다: 잠입 깊이와 지금 장소가 늘 같다 (B③)
@@ -870,9 +896,11 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     // 지나는 장소마다 그곳 사람이 알아볼 수 있다 (12-271)
     const herePlace = currentPlace(start, content);
     // 담 문을 지키는 무리의 담 안은 식구·손님이 아니면 그냥 들지 못한다 (12-376 사용자 결정). 판정을 걸고 몰래 넘는 것은 된다
-    if (to && !input.check) {
+    if (to) {
       const closed = gateClosedTo(start, content, depthAt(start, content), depthAt(start, content, to.id));
-      if (closed) return { ok: false, error: `${closed}의 담 안은 식구나 손님이 아니면 그냥 들어갈 수 없다. 손님으로 드는 것은 그 무리의 이야기가 연다 (문지기와 말을 나눠도 그것만으로는 들여보내지 않는다). 몰래 넘으려면 판정(check)을 건다 (시간은 흐르지 않았다).` };
+      // 판정을 걸고 넘으면 결과가 정한다 (12-379 사용자 결정): 아래 판정 뒤 gateSneak
+      if (closed && input.check) gateSneak = { from: currentPlace(start, content)?.id ?? null, owner: start.zones[start.playerZone!]?.owner ?? "" };
+      if (closed && !input.check) return { ok: false, error: `${closed}의 담 안은 식구나 손님이 아니면 그냥 들어갈 수 없다. 손님으로 드는 것은 그 무리의 이야기가 연다 (문지기와 말을 나눠도 그것만으로는 들여보내지 않는다). 몰래 넘으려면 판정(check)을 건다 (시간은 흐르지 않았다).` };
     }
     // 아는 장소로 이어진 길이면 한 번에 가되 가운데 칸을 하나씩 지나간다 (12-376 사용자 결정, PT48: 칸마다 호출이 하나씩 들었다). 적 땅은 그대로 한 칸씩
     const via = herePlace && to && stepsBetween(start, content, herePlace.id, to.id) > 1 && !hostileHere(ctx) ? knownPath(start, content, herePlace.id, to.id) : null;
@@ -902,6 +930,16 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   const ownCaptive = (id: string) => { const h = heldOf(start.characters[id]); return !!h && !!player.factionId && h.by === player.factionId && h.zone === start.playerZone; };
   const lockedWith = input.move_to && !heldOf(player) ? input.with.find((id) => !!heldOf(start.characters[id]) && !ownCaptive(id)) : undefined;
   if (lockedWith) return { ok: false, error: `${josa(playerCalls(start, content, lockedWith), "은/는")} 갇혀 있어 데려갈 수 없다. 먼저 풀어 줄 방법을 찾는다 (시간은 흐르지 않았다).` };
+  // 우리 포로는 포로를 다루는 임무가 있거나 간부 이상일 때만 꺼낸다 (12-379 사용자 결정, PT49 b: 임무 없이 꺼내도 아무 일이 없었다)
+  {
+    const pulled = (input.move_to || input.place_to !== null) && !heldOf(player) ? input.with.find(ownCaptive) : undefined;
+    if (pulled) {
+      const m = activeMissionOf(start.missions, start.playerId);
+      const tmpl = m ? content.missions[m.templateId] : undefined;
+      const prisonerWork = !!tmpl && (!!tmpl.needs_captive || m!.requirements.some((r) => "goal" in r && !!r.escort));
+      if (!prisonerWork && !sitsOnCouncil(start, content)) return { ok: false, error: `명령 없이 포로를 꺼낼 수 없다: ${josa(playerCalls(start, content, pulled), "을/를")} 데려가려면 포로를 다루는 임무를 받거나 간부의 허락이 있어야 한다 (몰래 빼내는 것은 잠입이나 이야기의 일이다). 시간은 흐르지 않았다.` };
+    }
+  }
   // 동행은 늘 따라온다: leave에 넣어도 두고 갈 수 없으니 알린다 (12-375, PT48 j: leave에 넣은 동행·분대원이 말없이 따라왔다)
   const stayingCompanion = (input.move_to || placeMove) ? input.leave.find((id) => start.companions.includes(id)) : undefined;
   if (stayingCompanion) {
@@ -1165,9 +1203,11 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
       store.append({ type: "npc_entered", npcId: input.check.opponent });
       lines.push(`${josa(playerCalls(store.getState(), content, input.check.opponent), "이/가")} 따돌리지 못하고 쫓아왔다.`);
     }
+    // 담 문 몰래 넘기 (12-379 사용자 결정, PT49 a: 실패해도 들어갔고 아무것도 남지 않았다): 실패면 못 들고 보초가 본다, 대가 있는 성공이면 들되 누가 봤을 수 있다
+    if (gateSneak) lines.push(...settleGateSneak(ctx, gateSneak, roll.outcome));
     // 적대하는 땅에서 숨기가 실패하면 들킨다 (플레이 테스트 11, D6). 옮겨 가며 건 숨기는 도착한 땅에서 (플레이 테스트 12: 출발한 우리 땅에서 굴려 경보가 없었다)
     if (roll.outcome === "miss" && input.move_to && !escapeAttempt) alarmOnArrival = input.check.move;
-    else if (roll.outcome === "miss" && !hostileHere(ctx) && !!scenario.alarm?.moves.includes(input.check.move) && !heldOf(player) && !input.check.opponent && !input.target && !start.activeStorylet && !input.deed) {
+    else if (roll.outcome === "miss" && !gateSneak && !hostileHere(ctx) && !!scenario.alarm?.moves.includes(input.check.move) && !heldOf(player) && !input.check.opponent && !input.target && !start.activeStorylet && !input.deed) {
       // 우리 땅에서 숨기가 실패하면 수상한 짓으로 들킨다 (공통 규칙 3). 하려던 일(deed)이 있으면 그 일이 본 사람에게 남는다 (PT15 졸병: 도둑질과 "수상한 짓"이 둘 다 남았다)
       lines.push(...onSpottedAtHome(ctx));
     } else if (roll.outcome === "miss") {

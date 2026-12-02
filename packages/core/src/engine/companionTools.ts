@@ -1,6 +1,6 @@
 import { stakesOf } from "../rules/stakes.ts";
 import { heldOf } from "../rules/held.ts";
-import { atWaitingSpot, currentPlace, inZone, npcKnownZones, npcOuterZones } from "../rules/place.ts";
+import { atWaitingSpot, currentPlace, inZone, npcKnownZones, npcOuterZones, outerZonesForCard } from "../rules/place.ts";
 import { canLead, joinProblem, leaderOf, rankLevel } from "../rules/company.ts";
 import { z } from "zod";
 import { templateKind } from "../game/kinds.ts";
@@ -416,7 +416,7 @@ export function leadLines(state: GameState, content: ToolContext["content"]): st
   const lead = leaderOf(state, content);
   if (lead.id !== state.playerId) {
     const name = playerCalls(state, content, lead.id);
-    const outer = npcOuterZones(state, content, lead.id).slice(0, 12);
+    const outer = outerZonesForCard(npcOuterZones(state, content, lead.id), 12);
     const zoneName = (z: string) => content.locations[z]?.name ?? z;
     lines.push(
       `이끄는 사람: ${name} (${lead.id})${lead.why.trim() ? ` · ${lead.why}` : ""}. 갈 곳과 길은 이 사람이 자기가 아는 곳으로 정한다: 칸마다 "여기서 ○쪽으로 가면 ○○다, 따라와"처럼 앞장서고, ` +

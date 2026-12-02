@@ -467,6 +467,16 @@ export function npcOuterZones(state: GameState, content: Content, id: string): O
 }
 
 /**
+ * 카드에 실을 만큼만 고른다: 가게가 있는 구역은 멀어도 먼저 싣고(약을 구하러 나가는 길에 약국 골목이 잘렸다), 남은 자리는 가까운 순.
+ * 고른 뒤에는 다시 가까운 순
+ */
+export function outerZonesForCard(list: readonly OuterKnown[], limit: number): OuterKnown[] {
+  const shops = list.filter((o) => o.shops.length).slice(0, limit);
+  const rest = list.filter((o) => !o.shops.length).slice(0, Math.max(0, limit - shops.length));
+  return [...shops, ...rest].sort((a, b) => a.hops - b.hops || a.zone.localeCompare(b.zone));
+}
+
+/**
  * 이끄는 사람이 아는 장소만 지나 지금 자리에서 to로 가는 가장 짧은 길 (12-380): 다음 칸부터 to까지. 이어지지 않으면 null.
  * 주인공이 모르는 길은 이 길을 따라 한 칸씩 간다 (갇히는 곳은 지나지 않는다)
  */

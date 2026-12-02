@@ -226,6 +226,9 @@ describe("길을 아는 넓이 (12-380)", () => {
     const lead = new Set(npcKnownZones(s, content, LEADER));
     expect(lead.has("old_town")).toBe(true);
     expect(lead.has("pharmacy_alley")).toBe(true);
+    // 카드에는 가게가 있는 먼 구역(약국 골목)도 실린다
+    w.executeTool("npc_presence", { npc_id: LEADER, action: "enter" });
+    expect(describePlayerState(w.state(), content)).toContain("약국 골목");
     if (grunt) expect(npcKnownZones(s, content, grunt)).not.toContain("pharmacy_alley");
   });
 });

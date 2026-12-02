@@ -34,10 +34,17 @@ describe("플레이 테스트 15", () => {
     const r0 = w.executeTool("npc_presence", { npc_id: mate, action: "enter" });
     expect(r0.ok, r0.ok ? "" : r0.error).toBe(true);
     const to = neighbors(content, w.state().playerZone!)[0]!;
-    const r = w.executeTool("take_action", act({ move_to: to, with: [mate] }));
+    // 같은 무리 사람을 with로만 데리고 거점을 떠나면 동행으로 붙이라고 거절한다 (12-386)
+    const blocked = w.executeTool("take_action", act({ move_to: to, with: [mate] }));
+    expect(blocked.ok).toBe(false);
+    // 무리 밖 사람(피난민)은 with로 함께 간다
+    const sp = w.executeTool("spawn_extra", { template: "refugee", label: "피난민" });
+    expect(sp.ok, sp.ok ? "" : sp.error).toBe(true);
+    const other = w.state().scene.present.find((id) => id.startsWith("ex_") && w.state().characters[id]?.extra?.template === "refugee")!;
+    const r = w.executeTool("take_action", act({ move_to: to, with: [other], leave: [mate] }));
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     if (w.state().playerZone !== to) return; // 길 위의 일로 멈췄으면 볼 수 없다
-    expect(w.state().scene.present).toContain(mate);
+    expect(w.state().scene.present).toContain(other);
     expect(r.ok && r.resultText).toContain("함께 데려왔다");
   });
 

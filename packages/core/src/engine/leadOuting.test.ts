@@ -376,3 +376,19 @@ describe("임무의 인원 (12-384)", () => {
   });
 });
 
+describe("거점을 나설 때 with로 데려가는 동료 (12-386)", () => {
+  it("같은 무리 사람을 with로만 데리고 거점을 떠나면 거절하고 pair_up을 안내한다", () => {
+    const w = world();
+    w.executeTool("npc_presence", { npc_id: LEADER, action: "enter" });
+    const out = neighbors(content, w.state().playerZone!).find((z) => content.locations[z]?.kind === "zone")!;
+    const r = w.executeTool("take_action", act({ move_to: out, with: [LEADER] }));
+    expect(r.ok).toBe(false);
+    expect(text(r)).toContain("pair_up");
+    expect(w.state().playerZone).not.toBe(out);
+    // 동행으로 붙이면 나선다
+    expect(w.executeTool("pair_up", { target: LEADER, accept: true, why: "수색", alone: "분대는 보초다" }).ok).toBe(true);
+    const ok = w.executeTool("take_action", act({ move_to: out }));
+    expect(ok.ok, ok.ok ? "" : ok.error).toBe(true);
+  });
+});
+

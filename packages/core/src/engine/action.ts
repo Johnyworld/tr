@@ -23,7 +23,8 @@ import { opponentHarm } from "./opposition.ts";
 import { calmAfterSleep, fearTagIds, frighten, FRIGHT_CAUSES } from "./fear.ts";
 import { hostileHere, hostileZone, raiseAlarm, runAlarm, runInfestedArrival, runRoadEvent } from "./storyletTools.ts";
 import { atStake } from "../rules/stakes.ts";
-import { npcLeader, shareHarmWith } from "../rules/company.ts";
+import { ableNow, npcLeader, shareHarmWith } from "../rules/company.ts";
+import { isCreature } from "../game/kinds.ts";
 import { onSpottedAtHome } from "../rules/consequence.ts";
 import { situationOf, threatInScene } from "../rules/situation.ts";
 import { playerHeld } from "../rules/held.ts";
@@ -841,6 +842,15 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
         return { ok: false, error: `${josa(dest.name, "은/는")} 처음 가는 곳이라 그리로 가는 길(구역을 넘어가는 접점)에 서야 떠날 수 있는데, 그 길이 어디인지 아직 모른다. 이웃 장소(문)를 한 칸씩 지나 찾아간다 (시간은 흐르지 않았다).` };
       }
       return { ok: false, error: `${josa(dest.name, "은/는")} 처음 가는 곳이라 그 길로 나가야 떠날 수 있다. 먼저 place_to로 ${road.name}(${road.id}) 쪽으로 나간다 (${directionTo(start, content, at.id, road.id) ?? "가까운 쪽"}, 시간은 흐르지 않았다).` };
+    }
+    // 거점을 떠날 때 with로 데려가는 같은 무리 사람은 동행으로 붙인다 (12-386, 되돌린 유소진 판: 분대장을 with로만 데리고 나가
+    // 분대원 판단(12-384)과 혼자인 까닭(12-385)이 걸리지 않았다). 업혀 가는 사람·포로·다른 무리 사람은 그대로
+    if (!escapeAttempt && atOwnBase(start, content) && player.factionId) {
+      const mate = input.with.find((id) => {
+        const c = start.characters[id];
+        return !!c && c.factionId === player.factionId && !start.companions.includes(id) && !isCreature(content, c) && !heldOf(c) && ableNow(start, content, id);
+      });
+      if (mate) return { ok: false, error: `함께 거점을 나서는 같은 무리 사람은 with가 아니라 동행으로 붙인다: 먼저 pair_up {target: "${mate}", accept: true, why: "왜 같이 가는지"} (분대장이면 데려갈 분대원 squad나 혼자인 까닭 alone도). 그 뒤 move_to (시간은 흐르지 않았다).` };
     }
     if (crossing && !neighbors(content, here).includes(input.move_to)) {
       const flags = new Set(start.flags[start.playerId] ?? []);

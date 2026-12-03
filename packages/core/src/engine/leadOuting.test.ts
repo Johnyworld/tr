@@ -286,7 +286,8 @@ describe("PT50 고침 (12-381)", () => {
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     expect(w.state().pledges[stranger.id]).toMatchObject({ untilZone: "old_town" });
     wait(w, 3 * 60);
-    expect(describePlayerState(w.state(), content)).toMatch(/until_zone: \\?"old_town/);
+    // 때가 되면 pair_up을 다시 부르지 않고, 약속에 남은 언제까지로 붙는다 (PT57)
+    expect(describePlayerState(w.state(), content)).toContain("pair_up을 다시 부르지 않는다");
   });
 
   it("leads는 계급이 같을 때만: 분대장을 제치고 주인공이 앞장서려면 lead로", () => {

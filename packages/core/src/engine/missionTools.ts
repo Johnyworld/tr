@@ -210,7 +210,7 @@ const assignMission = defineTool({
     // 짝·분대 임무에서 함께 갈 사람을 정하지 않았으면 후보를 보이고 GM이 정하게 한다 (PT52 b·c, 사용자 결정)
     if (input.party === null && (template.party === "pair" || template.party === "squad") && !hasLooseMates(state)) {
       const choices = partyChoices(ctx, template.party, commander.id);
-      if (choices) return { ok: false, error: `${choices}. 지난 이야기·장면에서 정한 사람을 넣고, 남기로 한 사람·맡은 일이 있는 사람은 뺀다. 혼자 보내면 party: [] (시간은 흐르지 않았다).` };
+      if (choices) return { ok: false, error: `${choices.replace(/\.$/, "")}. 지난 이야기·장면에서 정한 사람을 넣고, 남기로 한 사람·맡은 일이 있는 사람은 뺀다. 혼자 보내면 party: [] (시간은 흐르지 않았다).` };
     }
     const partyIn = partyInputOf(input);
     const plan = partyIn.party.length ? missionPartyPlan(ctx, commander.id, partyIn) : null;

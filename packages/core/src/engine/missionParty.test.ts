@@ -162,4 +162,24 @@ describe("임무에 함께 나가는 사람 (12-389)", () => {
     const outer = describePlayerState(w.state(), content).split("\n").find((l) => l.includes("이 인물이 아는 바깥 구역"));
     expect(outer).toMatch(/\d칸, [^,)]+ 지나/);
   });
+
+  it("짝 임무 후보 거절에 장면의 분대장을 따라가는 길도 보인다 (PT57 a·b)", () => {
+    const w = world("role_a_squad_leader");
+    const giver = content.roles.role_a_squad_leader!.commander!;
+    enter(w, giver, TAEHO);
+    w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["guard_east_post"] });
+    const r = w.executeTool("assign_mission", { template_id: "guard_east_post" });
+    expect(r.ok).toBe(false);
+    expect(text(r)).toContain(`party: [\\"${TAEHO}\\"]`);
+  });
+
+  it("약속 전에 거점 안을 옮기면 약속이 그대로라고 알린다 (PT57 h·i)", () => {
+    const w = world();
+    enter(w, TAEHO);
+    expect(w.executeTool("pair_up", { target: TAEHO, accept: true, why: "수색", alone: "분대는 보초다", in_hours: 2 }).ok).toBe(true);
+    const next = currentPlace(w.state(), content)!.near[0]!;
+    const r = w.executeTool("take_action", { intent: "옮긴다", check: null, activity: null, deed: null, target: null, narration_summary: null, for_mission: false, place_to: next });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(text(r)).toContain("약속은 그대로다");
+  });
 });

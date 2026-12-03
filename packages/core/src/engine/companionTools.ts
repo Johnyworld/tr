@@ -370,11 +370,15 @@ export function partyChoices(ctx: ToolContext, kind: "pair" | "squad", commander
     }
   }
   const pool = buddyPool(ctx, commander);
-  if (!pool.length) return null;
+  // 장면에 있는 우리 무리 분대장(상관보다 낮은 사람): 분대 수색에 따라가는 일이면 그 사람을 party에 (PT57 a·b, PT56 b, PT53 c)
+  const giverRank = commander ? rankLevel(state, content, commander) : Infinity;
+  const heads = state.scene.present.filter((id) => id !== commander && id !== state.playerId && state.characters[id]?.factionId === state.characters[state.playerId]?.factionId && squadMatesOf(content, id).length > 0 && rankLevel(state, content, id) < giverRank && !joinProblem(state, content, id));
+  const headLine = heads.length ? ` 분대장을 따라가는 일이면 party: ["${heads[0]}"] (${heads.map(label).join(", ")})와 squad(분대원 목록·"all")나 alone도 된다 (짝 임무여도).` : "";
+  if (!pool.length) return headLine ? `${kind === "squad" ? "분대 임무다" : "짝 임무다 (2인 1조)"}: 같은 계급 동료 가운데 지금 붙일 사람은 없다.${headLine}` : null;
   const mates = new Set(squadOf(state, content)?.mates ?? []);
   const rank = (id: string) => (mates.has(id) ? 0 : 2) + (state.scene.present.includes(id) ? 0 : 1);
   const top = [...pool].sort((a, b) => rank(a) - rank(b)).slice(0, 6);
-  return `${kind === "squad" ? "분대 임무지만 분대가 없는 자리라 짝으로 나간다" : "짝 임무다 (2인 1조)"}: 같은 무리 동료 가운데 함께 갈 사람 하나를 party에 넣는다. 후보(같은 분대·장면 먼저): ${top.map(label).join(", ")}`;
+  return `${kind === "squad" ? "분대 임무지만 분대가 없는 자리라 짝으로 나간다" : "짝 임무다 (2인 1조)"}: 같은 무리 동료 가운데 함께 갈 사람 하나를 party에 넣는다. 후보(같은 분대·장면 먼저): ${top.map(label).join(", ")}.${headLine}`;
 }
 
 /** 먼저 pair_up으로 붙은 같은 무리 동행이 있는지 (있으면 임무의 무작위 짝·분대를 붙이지 않는다) */
@@ -753,7 +757,7 @@ export function leadLines(state: GameState, content: ToolContext["content"]): st
       lines.push(`약속해 둔 동행: ${josa(name, "은/는")} 약속한 때가 지났는데 나타나지 않는다 (까닭은 주인공이 알 수 없다. 지어내지 않는다)`);
     } else if (inZone(state, content, id)) {
       const untilArg = p.untilZone ? `, until_zone: "${p.untilZone}"` : p.forHours ? `, for_hours: ${p.forHours}` : "";
-      lines.push(`약속해 둔 동행: 약속한 때가 됐다. ${josa(name, "이/가")} 함께 나서기로 했다 (${p.why}${along}). 거점의 담 밖으로 나서거나 다른 구역으로 나서면 저절로 따라나선다 (pair_up을 다시 부르지 않는다). 나서기 전에 붙이려면 pair_up {target: "${id}", accept: true${untilArg}} (약속한 why·데려올 사람은 그대로 이어진다)`);
+      lines.push(`약속해 둔 동행: 약속한 때가 됐다. ${josa(name, "이/가")} 함께 나서기로 했다 (${p.why}${along}). 거점의 담 밖으로 나서거나 다른 구역으로 나서면 저절로 따라나선다 (pair_up을 다시 부르지 않는다)`);
     } else {
       lines.push(`약속해 둔 동행: 약속한 때가 됐지만 ${josa(name, "은/는")} 이 구역에 없다. 그 사람이 있는 곳에서 만나야 함께 나선다`);
     }

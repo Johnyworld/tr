@@ -18,7 +18,7 @@ describe("상태 화면의 새 항목", () => {
     w.ctx().store.append({ type: "debt_changed", characterId: "player", factionId: "faction_e", delta: 5 });
     w.executeTool("npc_presence", { npc_id: "a_taeho", action: "enter" });
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["front_recon"] });
-    w.executeTool("assign_mission", { template_id: "front_recon" });
+    w.executeTool("assign_mission", { party: [], template_id: "front_recon" });
     const v = buildPlayerView(w.state(), w.content);
     expect(v.gear?.weapon?.name).toBe("낡은 소총");
     expect(v.gear?.weapon?.ammo).toContain("소총탄");

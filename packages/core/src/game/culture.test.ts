@@ -16,7 +16,7 @@ function abandonFirstMission(roleId: string) {
   const commander = w.content.roles[roleId]!.commander!;
   expect(w.executeTool("npc_presence", { npc_id: commander, action: "enter" }).ok).toBe(true);
   const template = w.state().offers!.templateIds[0]!;
-  expect(w.executeTool("assign_mission", { template_id: template }).ok).toBe(true);
+  expect(w.executeTool("assign_mission", { party: [], template_id: template }).ok).toBe(true);
   const before = w.state().characters.player!;
   const out = w.executeTool("abandon_mission", { reason: "하기 싫다" });
   const after = w.state().characters.player!;

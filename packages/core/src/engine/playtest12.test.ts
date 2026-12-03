@@ -38,7 +38,7 @@ function withMission(roleId: string, template: string) {
   const commander = w.content.roles[roleId]!.commander!;
   w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
   w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: [template] });
-  const r = w.executeTool("assign_mission", { template_id: template });
+  const r = w.executeTool("assign_mission", { party: [], template_id: template });
   expect(r.ok, r.ok ? "" : r.error).toBe(true);
   const s = w.state();
   const mission = activeMissionOf(s.missions, s.playerId)!;

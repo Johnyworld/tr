@@ -17,7 +17,7 @@ const checkAct = (move: string) => ({ intent: "임무", check: { move, stat: mov
 const take = (w: W, template: string, giver: string) => {
   w.ctx().store.append({ type: "missions_offered", day: 1, templateIds: [template] });
   w.executeTool("npc_presence", { npc_id: giver, action: "enter" });
-  const r = w.executeTool("assign_mission", { template_id: template });
+  const r = w.executeTool("assign_mission", { party: [], template_id: template });
   expect(r.ok, r.ok ? "" : r.error).toBe(true);
 };
 

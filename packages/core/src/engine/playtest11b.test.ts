@@ -133,7 +133,7 @@ describe("플레이 테스트 11 원문의 버그", () => {
       const me = env.store.getState().playerId;
       if (hold) env.store.append({ type: "item_granted", to: me, itemId: "tin", quantity: 2 });
       executeTool("npc_presence", { npc_id: "npc_leader", action: "enter" }, env.ctx);
-      expect(executeTool("assign_mission", { template_id: "m_fetch" }, env.ctx).ok).toBe(true);
+      expect(executeTool("assign_mission", { party: [], template_id: "m_fetch" }, env.ctx).ok).toBe(true);
       const r = executeTool("report_mission", {}, env.ctx);
       return { r, left: env.store.getState().characters[me]!.inventory.tin ?? 0 };
     };
@@ -165,7 +165,7 @@ describe("플레이 테스트 11 원문의 버그", () => {
     );
     expect(env.store.getState().activeStorylet).toBeFalsy();
     executeTool("npc_presence", { npc_id: "npc_leader", action: "enter" }, env.ctx);
-    executeTool("assign_mission", { template_id: "m_bring" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_bring" }, env.ctx);
     runAfterTimeAdvance(env.ctx);
     expect(env.store.getState().activeStorylet?.id).toBe("found");
     expect(executeTool("resolve_storylet", { choice_id: "bring" }, env.ctx).ok).toBe(true);

@@ -18,7 +18,7 @@
 
 ## 자주 쓰는 도구의 인자 (12-240: 인자 이름을 오류로 배우느라 호출이 버려졌다)
 - npc_presence `{ npc_id, action: "enter" | "leave" }`
-- assign_mission `{ template_id, party?, squad?, alone?, leads? }` · improvise_mission `{ title, briefing, where, checks, bring, urgency, party, squad, alone }` (목록에 맞는 일이 없을 때) · report_mission `{}` (다시 해 볼 조건이 남아 되물으면 `{ final: true }`)
+- assign_mission `{ template_id, party: "squad" | [id…] | [], squad?, alone?, leads? }` (짝·분대 임무는 party를 정한다) · improvise_mission `{ title, briefing, where, checks, bring, urgency, party, squad, alone }` (목록에 맞는 일이 없을 때) · report_mission `{}` (다시 해 볼 조건이 남아 되물으면 `{ final: true }`)
 - transfer_item `{ from, to, item_id, quantity }` (빚을 갚으려고 건네면 `repay: true`, 맡기면 `deposit: "조건"`)
 - run_command `{ input: "?상태" }` · record_turn_summary `{ text }`
 - barter `{ npc_id, give: { 아이템id: 수량 }, get: { 아이템id: 수량 }, move, stat }` (값이 모자라 흥정하지 않으면 move·stat은 null)

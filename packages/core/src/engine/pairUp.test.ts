@@ -103,7 +103,7 @@ describe("2인 1조: 임무 없이 거점을 나설 때", () => {
     const commander = w.content.roles[ROLE]!.commander!;
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["wall_repair"] });
-    expect(w.executeTool("assign_mission", { template_id: "wall_repair" }).ok).toBe(true);
+    expect(w.executeTool("assign_mission", { party: [], template_id: "wall_repair" }).ok).toBe(true);
     expect(textOf(leave(w))).not.toContain("짝 제안");
   });
 

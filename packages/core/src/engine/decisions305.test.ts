@@ -113,7 +113,7 @@ describe("탈영병 임무 (12-305)", () => {
     const commander = content.roles.role_c_raider!.commander!;
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["c_deserter_hunt"] });
-    const r = w.executeTool("assign_mission", { template_id: "c_deserter_hunt" });
+    const r = w.executeTool("assign_mission", { party: [], template_id: "c_deserter_hunt" });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     const s = w.state();
     const mission = activeMissionOf(s.missions, s.playerId)!;

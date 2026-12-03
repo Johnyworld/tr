@@ -34,9 +34,9 @@ describe("임무 배정", () => {
 
   it("상관이 장면에 있어야 배정할 수 있다", () => {
     const env = setup();
-    expect(executeTool("assign_mission", { template_id: "m_guard" }, env.ctx).ok).toBe(false);
+    expect(executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx).ok).toBe(false);
     withLeader(env);
-    const out = executeTool("assign_mission", { template_id: "m_guard" }, env.ctx);
+    const out = executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx);
     expect(out.ok).toBe(true);
     const mission = env.store.getState().missions.m_1;
     expect(mission).toMatchObject({ status: "active", giverId: "npc_leader", deadline: 330 + 12 * 60 });
@@ -44,18 +44,18 @@ describe("임무 배정", () => {
 
   it("급하지 않은 일은 받은 다음 날 20시까지 넉넉하고, 급한 일은 낮 시간 12시간뿐이다 (12-354)", () => {
     const calm = withLeader(setup());
-    executeTool("assign_mission", { template_id: "m_scout" }, calm.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_scout" }, calm.ctx);
     expect(calm.store.getState().missions.m_1!.deadline).toBe(1440 + 20 * 60);
     const hurry = withLeader(setup());
-    executeTool("assign_mission", { template_id: "m_guard" }, hurry.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, hurry.ctx);
     expect(hurry.store.getState().missions.m_1!.deadline).toBe(330 + 12 * 60);
   });
 
   it("오늘의 후보가 아니거나 이미 임무가 있으면 거부한다", () => {
     const env = withLeader(setup());
-    expect(executeTool("assign_mission", { template_id: "made_up" }, env.ctx).ok).toBe(false);
-    executeTool("assign_mission", { template_id: "m_guard" }, env.ctx);
-    expect(executeTool("assign_mission", { template_id: "m_scout" }, env.ctx).ok).toBe(false);
+    expect(executeTool("assign_mission", { party: [], template_id: "made_up" }, env.ctx).ok).toBe(false);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx);
+    expect(executeTool("assign_mission", { party: [], template_id: "m_scout" }, env.ctx).ok).toBe(false);
   });
 });
 
@@ -63,7 +63,7 @@ describe("임무 수행과 보고", () => {
   it("임무를 받은 뒤의 활동만 진행도로 집계되고, 보고 결과는 코드가 정한다", () => {
     const env = withLeader(setup(sixes));
     executeTool("take_action", { intent: "행동", check: null, deed: null, target: null, narration_summary: null, for_mission: false, activity: { kind: "guard_duty", until: null } }, env.ctx); // 배정 전: 집계 안 됨
-    executeTool("assign_mission", { template_id: "m_guard" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx);
     executeTool("take_action", { intent: "행동", check: null, deed: null, target: null, narration_summary: null, for_mission: true, activity: { kind: "guard_duty", until: null } }, env.ctx);
     expect(env.store.getState().missions.m_1?.progress).toEqual([240]);
 
@@ -76,7 +76,7 @@ describe("임무 수행과 보고", () => {
 
   it("일부만 하면 일부 완수, 아무것도 안 하면 실패", () => {
     const env = withLeader(setup(sixes));
-    executeTool("assign_mission", { template_id: "m_scout" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_scout" }, env.ctx);
     executeTool(
       "take_action",
       {
@@ -107,7 +107,7 @@ describe("임무 수행과 보고", () => {
     const faction = env.store.getState().characters.npc_leader!.factionId;
     const food = () => env.store.getState().factions[faction]?.resources.food ?? 0;
     const before = food();
-    executeTool("assign_mission", { template_id: "m_guard" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx);
     executeTool("take_action", { intent: "행동", check: null, deed: null, target: null, narration_summary: null, for_mission: true, activity: { kind: "guard_duty", until: null } }, env.ctx);
     // 혼자 나간 일은 창고에 따로 들지 않는다 (플레이 테스트 12). 짝이 있으면 든다
     const out = executeTool("report_mission", {}, env.ctx);
@@ -117,7 +117,7 @@ describe("임무 수행과 보고", () => {
 
   it("보고는 상관이 장면에 있어야 한다", () => {
     const env = withLeader(setup());
-    executeTool("assign_mission", { template_id: "m_guard" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx);
     executeTool("npc_presence", { npc_id: "npc_leader", action: "leave" }, env.ctx);
     expect(executeTool("report_mission", {}, env.ctx).ok).toBe(false);
   });
@@ -126,7 +126,7 @@ describe("임무 수행과 보고", () => {
 describe("명령 불복종", () => {
   it("포기하면 불복종이 기록되고 공적이 깎인다", () => {
     const env = withLeader(setup());
-    executeTool("assign_mission", { template_id: "m_guard" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx);
     expect(executeTool("abandon_mission", { reason: "겁이 났다" }, env.ctx).ok).toBe(true);
     const player = env.store.getState().characters.player!;
     expect(player).toMatchObject({ merit: -2, disobedience: 1 });
@@ -134,7 +134,7 @@ describe("명령 불복종", () => {
 
   it("기한이 지나도 임무는 남고, 빈손으로 늦게 보고하면 그때 기한 초과로 셈한다 (12-369)", () => {
     const env = withLeader(setup(() => 0.999));
-    executeTool("assign_mission", { template_id: "m_guard" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx);
     // 05:30 → 20:00 (기한 17:30)
     const out = executeTool(
       "take_action",
@@ -174,7 +174,7 @@ describe("진급", () => {
     env.store.getState().relations.npc_leader = { player: { trust: 6, affection: 0, respect: 0 } };
     env.store.append({ type: "time_advanced", activity: "wait", from: 330, to: 330 + 7 * 24 * 60 });
     env.store.append({ type: "missions_offered", day: 8, templateIds: ["m_guard"] });
-    executeTool("assign_mission", { template_id: "m_guard" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx);
     executeTool("take_action", { intent: "행동", check: null, deed: null, target: null, narration_summary: null, for_mission: true, activity: { kind: "guard_duty", until: null } }, env.ctx);
     const out = executeTool("report_mission", {}, env.ctx);
     expect(out.ok && out.resultText).toContain("진급 제안");
@@ -192,7 +192,7 @@ describe("GM 컨텍스트", () => {
   it("임무가 없으면 오늘의 후보를, 있으면 진행 상황을 보여 준다", () => {
     const env = withLeader(setup());
     expect(describeMissionsForGm(env.store.getState(), env.ctx)).toContain("m_guard: 초소 보초");
-    executeTool("assign_mission", { template_id: "m_guard" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx);
     const text = describeMissionsForGm(env.store.getState(), env.ctx);
     expect(text).toContain("수행 중인 임무");
     expect(text).toContain("보초 4시간 (지금까지 0분, 미충족)");
@@ -212,7 +212,7 @@ describe("임무 진행 집계 (플레이 테스트 1회차 버그)", () => {
 
   it("임무 요건과 맞는 판정은 for_mission 없이도 임무로 센다 (12-240)", () => {
     const env = withLeader(setup(sixes));
-    executeTool("assign_mission", { template_id: "m_scout" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_scout" }, env.ctx);
     const out = executeTool("take_action", scoutCheck(false), env.ctx);
     expect(env.store.getState().missions.m_1?.progress).toEqual([1, 0]);
     expect(out.ok && out.resultText).toContain("임무로 셌다");
@@ -220,7 +220,7 @@ describe("임무 진행 집계 (플레이 테스트 1회차 버그)", () => {
 
   it("목격자 살피기 판정은 임무 진행으로 세지 않는다", () => {
     const env = withLeader(setup(sixes));
-    executeTool("assign_mission", { template_id: "m_scout" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_scout" }, env.ctx);
     executeTool(
       "take_action",
       {
@@ -236,9 +236,9 @@ describe("임무 진행 집계 (플레이 테스트 1회차 버그)", () => {
 
   it("받은 임무는 그날 후보에서 빠진다 (같은 임무를 하루에 다시 받지 않는다)", () => {
     const env = withLeader(setup(sixes));
-    executeTool("assign_mission", { template_id: "m_guard" }, env.ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx);
     expect(env.store.getState().offers?.templateIds).not.toContain("m_guard");
     executeTool("abandon_mission", { reason: "x" }, env.ctx);
-    expect(executeTool("assign_mission", { template_id: "m_guard" }, env.ctx).ok).toBe(false);
+    expect(executeTool("assign_mission", { party: [], template_id: "m_guard" }, env.ctx).ok).toBe(false);
   });
 });

@@ -19,7 +19,7 @@ function assign(template: string) {
   expect(w.executeTool("npc_presence", { npc_id: commander, action: "enter" }).ok).toBe(true);
   w.ctx().store.append({ type: "missions_offered", day: dayOf(w.state().time), templateIds: [template] });
   const at = w.state().time;
-  const r = w.executeTool("assign_mission", { template_id: template });
+  const r = w.executeTool("assign_mission", { party: [], template_id: template });
   expect(r.ok, r.ok ? "" : r.error).toBe(true);
   const mission = Object.values(w.state().missions).find((x) => x.templateId === template)!;
   return { at, deadline: mission.deadline, w, text: r.ok ? r.resultText : "" };
@@ -73,7 +73,7 @@ describe("먼 일은 하루 더 (12-362)", () => {
     const commander = content.roles.role_a_grunt!.commander!;
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
     w.ctx().store.append({ type: "missions_offered", day: dayOf(w.state().time), templateIds: ["occ_medic_pharmacy"] });
-    const r = w.executeTool("assign_mission", { template_id: "occ_medic_pharmacy" });
+    const r = w.executeTool("assign_mission", { party: [], template_id: "occ_medic_pharmacy" });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.resultText).toContain("채비");
     const inv = heldInventory(w.state(), me);

@@ -17,7 +17,7 @@ function withMission(roleId: string, template: string) {
   const commander = w.content.roles[roleId]!.commander!;
   w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
   w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: [template] });
-  const r = w.executeTool("assign_mission", { template_id: template });
+  const r = w.executeTool("assign_mission", { party: [], template_id: template });
   expect(r.ok, r.ok ? "" : r.error).toBe(true);
   return { w, text: r.ok ? r.resultText : "" };
 }
@@ -67,7 +67,7 @@ describe("무기고 (기획서 4.8)", () => {
     w.ctx().store.append({ type: "faction_resource_changed", factionId: "faction_a", resource: "ammo", delta: -f.resources.ammo! });
     w.executeTool("npc_presence", { npc_id: "a_taeho", action: "enter" });
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["front_recon"] });
-    const r = w.executeTool("assign_mission", { template_id: "front_recon" });
+    const r = w.executeTool("assign_mission", { party: [], template_id: "front_recon" });
     expect(r.ok && r.resultText).toContain("탄약은 받지 못했다");
     expect(w.state().characters.player!.inventory.old_rifle).toBe(1);
     expect(w.state().characters.player!.inventory.rifle_rounds ?? 0).toBe(0);

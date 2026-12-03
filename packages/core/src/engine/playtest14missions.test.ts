@@ -85,7 +85,7 @@ describe("임무 판정과 맡은 짐 (방문자 T37)", () => {
     const ctx = { store, rng, content: c };
     runAfterTimeAdvance(ctx);
     executeTool("npc_presence", { npc_id: "npc_leader", action: "enter" }, ctx);
-    expect(executeTool("assign_mission", { template_id: "m_trade" }, ctx).ok).toBe(true);
+    expect(executeTool("assign_mission", { party: [], template_id: "m_trade" }, ctx).ok).toBe(true);
     executeTool("take_action", act({ intent: "초소로 간다", move_to: "a_post" }), ctx);
     executeTool("npc_presence", { npc_id: "npc_stranger", action: "enter" }, ctx);
     const talk = { move: "persuade", stat: "persuasion", difficulty: "normal", harm_on_failure: "none", harm_cause: "" };
@@ -118,7 +118,7 @@ describe("무리를 옮기면 예전 무리의 임무 (방문자 T51~T63)", () =
     w.state().missionGraceUntil = null;
     runMissionStartOfTurn(ctx);
     w.state().offers = { ...w.state().offers!, templateIds: ["market_errand"] };
-    const got = w.executeTool("assign_mission", { template_id: "market_errand" });
+    const got = w.executeTool("assign_mission", { party: [], template_id: "market_errand" });
     expect(got.ok, got.ok ? "" : got.error).toBe(true);
     return { w, ctx };
   }

@@ -60,7 +60,7 @@ describe("무소속이 무리에 들어간다", () => {
     expect(w.executeTool("take_action", act("조장 옆에 선다")).ok).toBe(true);
     const offer = w.state().offers?.templateIds[0];
     expect(offer).toBeTruthy();
-    expect(w.executeTool("assign_mission", { template_id: offer! }).ok).toBe(true);
+    expect(w.executeTool("assign_mission", { party: [], template_id: offer! }).ok).toBe(true);
     w.close();
   });
 

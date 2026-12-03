@@ -7,7 +7,8 @@ import { neighbors } from "../sim/war.ts";
 import { loadRealContent } from "../testing.ts";
 import { WorldManager } from "../world/manager.ts";
 import { leaderOf } from "../rules/company.ts";
-import { inZone, knowsPlace, knowsZone, npcKnownZones, npcKnowsPlace, placesIn, roadTo, currentPlace } from "../rules/place.ts";
+import { activeMissionOf } from "../game/missions.ts";
+import { depthAt, inZone, knowsPlace, knowsZone, npcKnownZones, npcKnowsPlace, placesIn, roadTo, currentPlace } from "../rules/place.ts";
 import { describePlayerState } from "./context.ts";
 import { runCompanions } from "./companionTools.ts";
 
@@ -57,9 +58,12 @@ describe("청해서 붙는 동행 (12-380)", () => {
     const w = world();
     const { r, mates } = withLeader(w);
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
-    for (const id of [LEADER, ...mates]) {
+    expect(w.state().bonds[LEADER]).toMatchObject({ kind: "buddy", why: "약 구하러 수색에 데려간다", awaitDepart: true });
+    // 데려온 분대원은 "분대원"으로, 누가 데려왔는지 (PT52)
+    for (const id of mates) {
       expect(w.state().companions).toContain(id);
-      expect(w.state().bonds[id]).toMatchObject({ kind: "buddy", why: "약 구하러 수색에 데려간다", awaitDepart: true });
+      expect(w.state().bonds[id]).toMatchObject({ kind: "squad", awaitDepart: true });
+      expect(w.state().bonds[id]?.why).toContain("데려온 분대원");
     }
     // 거점에서 붙었으니 바로 끝나지 않는다
     runCompanions(w.ctx());
@@ -71,6 +75,7 @@ describe("청해서 붙는 동행 (12-380)", () => {
     w.ctx().store.append({ type: "zone_moved", from: w.state().playerZone, to: base });
     runCompanions(w.ctx());
     expect(w.state().companions).not.toContain(LEADER);
+    for (const id of mates) expect(w.state().companions).not.toContain(id);
   });
 
   it("왜 같이 가는지가 없으면 짝 제안으로 보고 거절한다. 데려오는 사람은 이끄는 사람보다 계급이 낮아야 하고 셋까지", () => {
@@ -311,6 +316,27 @@ describe("무리 동행이면 채비 (12-383)", () => {
     if (next) expect(text(w.executeTool("take_action", act({ move_to: next })))).not.toContain("채비로");
   });
 
+  it("채비는 거점의 담 밖으로 나서는 장소 이동에서 나온다 (PT52: 다음 구역에 가서야 나왔다)", () => {
+    const w = world();
+    const me = w.state().playerId;
+    const had = w.state().characters[me]!.inventory.flashlight ?? 0;
+    if (had) w.ctx().store.append({ type: "item_consumed", holder: me, itemId: "flashlight", quantity: had });
+    const zone = w.state().playerZone!;
+    const places = placesIn(w.state(), content, zone);
+    const gate = places.find((p) => p.gate && p.near.some((n) => depthAt(w.state(), content, n, zone) === 0))!;
+    expect(gate).toBeDefined();
+    const outside = gate.near.find((n) => depthAt(w.state(), content, n, zone) === 0)!;
+    w.ctx().store.append({ type: "place_moved", from: currentPlace(w.state(), content)?.id ?? null, to: gate.id });
+    withLeader(w);
+    const out = w.executeTool("take_action", act({ place_to: outside }));
+    expect(out.ok, out.ok ? "" : out.error).toBe(true);
+    expect(w.state().playerZone).toBe(zone);
+    expect(text(out)).toContain("채비로");
+    // 이어서 구역을 옮길 때는 다시 주지 않는다
+    const next = neighbors(content, zone).find((z) => content.locations[z]?.kind === "zone" && npcKnownZones(w.state(), content, LEADER).includes(z));
+    if (next) expect(text(w.executeTool("take_action", act({ move_to: next })))).not.toContain("채비로");
+  });
+
   it("혼자 나서면 채비가 없다", () => {
     const w = world();
     expect(text(leave(w))).not.toContain("채비로");
@@ -330,7 +356,7 @@ describe("임무의 인원 (12-384)", () => {
   it("분대원이 분대 임무를 받으면 분대장과 같은 분대 동료가 붙고 분대장이 이끈다. 보고하면 돌아간다", () => {
     expect(content.missions.front_recon!.party).toBe("squad");
     const w = offered(ROLE, "front_recon");
-    const r = w.executeTool("assign_mission", { template_id: "front_recon" });
+    const r = w.executeTool("assign_mission", { template_id: "front_recon", party: "squad" });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     expect(text(r)).toContain("분대:");
     expect(w.state().companions).toContain(LEADER);
@@ -347,18 +373,28 @@ describe("임무의 인원 (12-384)", () => {
     const t = Object.values(content.missions).find((m) => m.party === "squad" && role.missions.includes(m.id));
     expect(t).toBeDefined();
     const w = offered("role_a_squad_leader", t!.id);
-    const r = w.executeTool("assign_mission", { template_id: t!.id });
+    const r = w.executeTool("assign_mission", { template_id: t!.id, party: "squad" });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     const squadIds = w.state().companions.filter((id) => role.squad!.includes(id));
     expect(squadIds.length).toBeGreaterThan(0);
     expect(leaderOf(w.state(), content).id).toBe(w.state().playerId);
   });
 
-  it("짝 임무는 같은 분대 동료를 먼저 붙인다", () => {
+  it("짝·분대 임무에서 함께 갈 사람을 정하지 않으면 후보(같은 분대 먼저)를 보이고 GM이 정한다 (PT52: 무작위 짝이 의무실에 남기로 한 사람이었다)", () => {
     const w = offered(ROLE, "guard_east_post");
-    expect(w.executeTool("assign_mission", { template_id: "guard_east_post" }).ok).toBe(true);
-    const [buddy] = w.state().companions.filter((id) => w.state().bonds[id]?.kind === "buddy");
-    expect(content.roles[ROLE]!.squad_mates).toContain(buddy);
+    const r = w.executeTool("assign_mission", { template_id: "guard_east_post" });
+    expect(r.ok).toBe(false);
+    expect(text(r)).toContain("party");
+    expect(activeMissionOf(w.state().missions, w.state().playerId)).toBeUndefined();
+    const first = /후보[^:]*: [^(]*\(([a-z_0-9]+)/.exec(text(r))?.[1];
+    expect(content.roles[ROLE]!.squad_mates).toContain(first);
+    const ok = w.executeTool("assign_mission", { template_id: "guard_east_post", party: [first!] });
+    expect(ok.ok, ok.ok ? "" : ok.error).toBe(true);
+    expect(w.state().companions).toContain(first);
+    // 혼자면 party: []
+    const w2 = offered(ROLE, "guard_east_post");
+    expect(w2.executeTool("assign_mission", { template_id: "guard_east_post", party: [] }).ok).toBe(true);
+    expect(w2.state().companions.filter((id) => w2.state().bonds[id]?.missionId)).toEqual([]);
   });
 
   it("분대장을 청해 붙일 때 분대원이 이 구역에 있으면 데려갈지(squad) 혼자인지(alone) 꼭 정한다", () => {

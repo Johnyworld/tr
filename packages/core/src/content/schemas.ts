@@ -957,6 +957,8 @@ export function createContentSchemas(s: Scenario) {
      */
     extra: contentIdSchema.optional(),
     label: z.string().min(1).max(30).optional(),
+    /** 이름 없는 배역의 성별 (호칭이 "여자"·"사내"처럼 성별을 말할 때. PT52 g: "아이를 데린 여자"가 남자로 생겼다) */
+    gender: (s.creation ? idEnum(s.creation.genders.map((g) => g.id)) : z.string()).optional(),
     /** 이 배역을 맡은 인물을 이름표로 기억한다 (다음 이야기에서 recall로 다시 부른다). 이름 없는 인물도, 이름 있는 NPC도 */
     keep: contentIdSchema.optional(),
     /**

@@ -93,7 +93,7 @@ describe("플레이 테스트 4", () => {
     const day = Math.floor(w.state().time / 1440) + 1;
     w.ctx().store.append({ type: "missions_offered", day, templateIds: ["guard_east_post"] });
     expect(w.executeTool("npc_presence", { npc_id: "a_taeho", action: "enter" }).ok).toBe(true);
-    const a = w.executeTool("assign_mission", { template_id: "guard_east_post" });
+    const a = w.executeTool("assign_mission", { party: [], template_id: "guard_east_post" });
     expect(a.ok && a.resultText).toContain("장소: 동쪽 초소");
     const guard = () => w.executeTool("take_action", { intent: "보초", check: null, activity: { kind: "guard_duty", until: null }, deed: null, target: null, narration_summary: null, for_mission: true });
     // 시간을 쓰기 전에 거절한다 (플레이 테스트 12)

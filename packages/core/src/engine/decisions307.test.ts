@@ -92,7 +92,7 @@ describe("콘텐츠 자리 (12-307)", () => {
     const commander = content.roles.role_d_medic!.commander!;
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["d_riverside_wounded"] });
-    const r = w.executeTool("assign_mission", { template_id: "d_riverside_wounded" });
+    const r = w.executeTool("assign_mission", { party: [], template_id: "d_riverside_wounded" });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     expect(r.ok && r.resultText).toContain("목표를 찾을 자리: 그곳의 건물 안");
   });

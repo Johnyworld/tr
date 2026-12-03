@@ -254,7 +254,7 @@
     flags_all: [occ_pr_last_words]
     flags_none: [occ_pr_last_words_done]
   cast:
-    woman: { extra: refugee, label: 이마에 흉터가 있는 여자 }
+    woman: { extra: refugee, label: 이마에 흉터가 있는 여자, gender: female }
   setup: 길가에서 물을 긷던 여자가 당신이 기도하는 사람이라는 말을 듣고 다가온다. "기도하는 분이죠? 혹시… 아버지를 찾고 있어요. 바깥에 나갔다 안 돌아왔어요. 손등에 별 문신이 있는 사람." 문 너머에서 들었던 이야기가 떠오른다.
   ai_direction: 이 여자가 그 물린 사람의 딸인지는 확실하지 않다. 닮은 점이 몇 있다. 주인공이 받아 둔 말을 전하면 여자는 울지 않고 고개만 끄덕인다. 아니라고 하면 계속 찾아다닌다. 거짓 희망은 여자를 더 멀리 보낸다.
   choices:

@@ -1,6 +1,6 @@
 import { stakesOf } from "../rules/stakes.ts";
 import { heldOf } from "../rules/held.ts";
-import { atWaitingSpot, currentPlace, inZone, npcKnownZones, npcOuterZones, outerZonesForCard, placeById } from "../rules/place.ts";
+import { atWaitingSpot, currentPlace, inZone, withinWalls, npcKnownZones, npcOuterZones, outerZonesForCard, placeById } from "../rules/place.ts";
 import { canLead, joinProblem, leaderOf, rankLevel } from "../rules/company.ts";
 import { z } from "zod";
 import { isCreature, templateKind } from "../game/kinds.ts";
@@ -63,7 +63,7 @@ export function runCompanions(ctx: ToolContext): ToolDisplayEvent[] {
     // 떨어져 있던 사람이 돌아온다. 주인공이 갇혀 있으면 기다린다 (플레이 테스트 12: 같은 구역에 갇히자 감방 안으로 다시 합류했다)
     if (bond.apart) {
       // 떨어져 있던 임무 짝도 임무가 끝나면 풀린다 (플레이 테스트 13)
-      if (bond.kind === "buddy" && buddyDone(state, content, bond)) {
+      if ((bond.kind === "buddy" || (bond.kind === "squad" && !bond.missionId && !!bond.until)) && buddyDone(state, content, bond)) {
         store.append({ type: "companion_left", characterId: id, reason: bond.missionId ? "임무가 끝났다" : "함께 나선 길이 끝났다" });
         continue;
       }
@@ -80,14 +80,14 @@ export function runCompanions(ctx: ToolContext): ToolDisplayEvent[] {
     }
 
     // 임무 짝: 임무가 끝나면 자기 자리로
-    if (bond.kind === "buddy" && buddyDone(state, content, bond)) {
+    if ((bond.kind === "buddy" || (bond.kind === "squad" && !bond.missionId && !!bond.until)) && buddyDone(state, content, bond)) {
       store.append({ type: "companion_left", characterId: id, reason: bond.missionId ? "임무가 끝났다" : "함께 나선 길이 끝났다" });
       const home = bond.until?.zone && content.locations[bond.until.zone]?.kind === "base" && !bond.until.place;
       // 자기 자리로 가니 장면에서도 나간다 (B13, 플레이 테스트 9). 데려다준 곳에 닿아 헤어지면 그 자리에 남는다 (12-387)
       const dropped = !bond.missionId && !home && !!bond.until?.zone && state.playerZone === bond.until.zone;
       if (!dropped && store.getState().scene.present.includes(id)) store.append({ type: "npc_left", npcId: id });
       if (dropped) rehomeHere(ctx, id);
-      out.push(note(name, "leave", `${bond.missionId ? "임무가 끝나" : home ? "거점에 돌아와" : "헤어지기로 한 때가 되어"} 짝이던 ${josa(name, "이/가")} 자기 자리로 돌아간다. 헤어지는 장면을 짧게 서술한다.`));
+      out.push(note(name, "leave", `${bond.missionId ? "임무가 끝나" : home ? "거점에 돌아와" : "헤어지기로 한 때가 되어"} ${bond.kind === "squad" ? "함께 나선 분대원" : "짝이던"} ${josa(name, "이/가")} 자기 자리로 돌아간다. 헤어지는 장면을 짧게 서술한다.`));
       continue;
     }
 
@@ -282,7 +282,7 @@ export function missionPartyPlan(ctx: ToolContext, giverId: string, input: Missi
   const giverRank = rankLevel(state, content, giverId);
   const giverName = playerCalls(state, content, giverId);
   const party = [...new Set(input.party)];
-  if (party.length > 4) return "party는 4명까지다 (분대를 통째로 보내려면 분대장 하나와 squad: \"all\").";
+  if (party.length > 6) return "party는 6명까지다 (분대를 통째로 보내려면 분대장 하나와 squad: \"all\").";
   const loose = new Set(looseMates(state));
   for (const id of party) {
     const c = state.characters[id];
@@ -351,6 +351,30 @@ export function joinMissionParty(ctx: ToolContext, missionId: string, plan: { id
     plan.missing.length ? ` 빠진 사람: ${plan.missing.map((m) => `${calls(m.id)}(${m.why})`).join(", ")}.` : "",
     alone?.trim() ? `\n분대원은 데려오지 않는다 (${alone.trim()}). 이 까닭을 장면에서 한마디로 말하거나 보이게 서술한다 (말없이 넘기지 않는다).` : "",
   ].join("");
+}
+
+/**
+ * 짝·분대 임무에서 함께 갈 사람을 정하지 않았을 때 GM에게 보일 후보 (PT52 b·c: 무작위 짝이 의무실에 남기로 한 허세린·의무실 책임자 윤채원이었다).
+ * 엔진은 이야기 속 합의를 모르니 GM이 party로 정한다. 후보가 없으면 null (혼자 간다)
+ */
+export function partyChoices(ctx: ToolContext, kind: "pair" | "squad", commander: string | null): string | null {
+  const { store, content } = ctx;
+  const state = store.getState();
+  const label = (id: string) => `${playerCalls(state, content, id)}(${id}${state.scene.present.includes(id) ? ", 장면" : inZone(state, content, id) ? ", 이 구역" : ""})`;
+  if (kind === "squad") {
+    const own = squadMembers(state, content).filter((id) => !joinProblem(state, content, id));
+    if (own.length) return `분대 임무다: 주인공의 분대 ${own.map(label).join(", ")}. 통째로 보내면 party: "squad", 몇 명만이면 그 사람들의 id 목록`;
+    const mine = squadOf(state, content);
+    if (mine?.leader && mine.leader !== commander && !joinProblem(state, content, mine.leader)) {
+      return `분대 임무다: 분대를 통째로 보내면 party: "squad" (분대장 ${label(mine.leader)}과 분대 동료), 분대장과 몇 명이면 party: ["${mine.leader}"]에 squad 목록(1~3명), 분대장만이면 alone에 까닭`;
+    }
+  }
+  const pool = buddyPool(ctx, commander);
+  if (!pool.length) return null;
+  const mates = new Set(squadOf(state, content)?.mates ?? []);
+  const rank = (id: string) => (mates.has(id) ? 0 : 2) + (state.scene.present.includes(id) ? 0 : 1);
+  const top = [...pool].sort((a, b) => rank(a) - rank(b)).slice(0, 6);
+  return `${kind === "squad" ? "분대 임무지만 분대가 없는 자리라 짝으로 나간다" : "짝 임무다 (2인 1조)"}: 같은 무리 동료 가운데 함께 갈 사람 하나를 party에 넣는다. 후보(같은 분대·장면 먼저): ${top.map(label).join(", ")}`;
 }
 
 /** 먼저 pair_up으로 붙은 같은 무리 동행이 있는지 (있으면 임무의 무작위 짝·분대를 붙이지 않는다) */
@@ -481,7 +505,9 @@ function squadAlongProblem(ctx: ToolContext, leader: string, ids: readonly strin
 /** 청해서 붙는 동행을 붙인다 (이끄는 사람과 데려오는 분대원, 이끄는 사람 기록). 돌려주는 글 */
 function joinAsked(ctx: ToolContext, target: string, why: string, bond: Exclude<ReturnType<typeof askedBond>, string>, squad: readonly string[], leads: string | null, alone: string | null = null): string {
   const { store, content } = ctx;
-  for (const id of [target, ...squad]) store.append({ type: "companion_joined", characterId: id, kind: bond.kind, why, ...(bond.missionId ? { missionId: bond.missionId } : {}), ...(bond.until ? { until: bond.until } : {}), ...(bond.awaitDepart ? { awaitDepart: true } : {}), ...(bond.quiet ? { quiet: true } : {}), ...(bond.helps === false ? { helps: false } : {}) });
+  // 데려온 분대원은 "분대원"으로, 까닭은 누가 데려왔는지 (PT52 c·h·j: "함께 나선 짝"에 이끄는 사람의 까닭이 그대로 붙었다)
+  const broughtWhy = `${josa(playerCalls(store.getState(), content, target), "이/가")} 데려온 분대원`;
+  for (const id of [target, ...squad]) store.append({ type: "companion_joined", characterId: id, kind: id !== target && bond.kind === "buddy" ? "squad" : bond.kind, why: id === target ? why : broughtWhy, ...(bond.missionId ? { missionId: bond.missionId } : {}), ...(bond.until ? { until: bond.until } : {}), ...(bond.awaitDepart ? { awaitDepart: true } : {}), ...(bond.quiet ? { quiet: true } : {}), ...(bond.helps === false ? { helps: false } : {}) });
   if (leads) store.append({ type: "lead_set", by: leads === "player" ? store.getState().playerId : target, why: leads === "player" ? "주인공이 앞장서기로 했다" : leads });
   const state = store.getState();
   const name = playerCalls(state, content, target);
@@ -644,11 +670,16 @@ export function pledgeJoinLines(ctx: ToolContext, before: GameState): string | n
  * GM이 "임무로 받을지" 간부 입으로 물었다). 거점 밖이고, 임무가 없고(임무는 받을 때 준다), 곁에 같은 무리 사람 동행이 있을 때.
  * 지니지 않은 것만 주니 되풀이해도 쌓이지 않는다 (issueOutfit). 준 것이 없으면 null
  */
+/** 우리 거점의 담 안에 있는지 (담이 없는 거점이면 구역 안). 채비는 여기서 나설 때 준다 (PT52) */
+export function insideOwnBase(state: GameState, content: ToolContext["content"]): boolean {
+  return atOwnBase(state, content) && withinWalls(state, content);
+}
+
 export function outingOutfitLine(ctx: ToolContext): string | null {
   const { store, content } = ctx;
   const state = store.getState();
   const me = state.characters[state.playerId];
-  if (!me?.factionId || atOwnBase(state, content) || activeMissionOf(state.missions, me.id)) return null;
+  if (!me?.factionId || insideOwnBase(state, content) || activeMissionOf(state.missions, me.id)) return null;
   const mates = activeCompanions(state).filter((id) => {
     const c = state.characters[id];
     return !!c && c.factionId === me.factionId && !isCreature(content, c) && state.bonds?.[id]?.kind !== "prisoner";

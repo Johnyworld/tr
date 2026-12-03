@@ -26,7 +26,7 @@ describe("균형 F", () => {
       c.roles.role_test!.missions = ["m_deliver"];
     });
     const me = () => store.getState().characters[store.getState().playerId]!;
-    expect(executeTool("assign_mission", { template_id: "m_deliver" }, ctx).ok).toBe(true);
+    expect(executeTool("assign_mission", { party: [], template_id: "m_deliver" }, ctx).ok).toBe(true);
     expect(me().inventory.rope).toBe(2);
     expect(entrusted(store.getState()).rope).toBe(2);
     executeTool("take_action", act({ move_to: "a_post", activity: null }), ctx);

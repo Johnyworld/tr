@@ -33,7 +33,7 @@ describe("빚 (기획서 9.10)", () => {
     const boss = w.content.roles.role_e_porter!.commander!;
     w.executeTool("npc_presence", { npc_id: boss, action: "enter" });
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["e_water_haul"] });
-    expect(w.executeTool("assign_mission", { template_id: "e_water_haul" }).ok).toBe(true);
+    expect(w.executeTool("assign_mission", { party: [], template_id: "e_water_haul" }).ok).toBe(true);
     // 일감의 장소(정수장)에서 해야 센다
     w.ctx().store.append({ type: "zone_moved", from: w.state().playerZone, to: "water_plant" });
     w.executeTool("take_action", act("물을 나른다", { activity: { kind: "work", until: null }, for_mission: true }));

@@ -266,7 +266,7 @@ export function autoplay(world: GameWorld, content: Content, rng: Rng, turns: nu
       const commander = content.roles[s.roleId]?.commander;
       if (commander && commander !== s.playerId && !s.characters[commander]?.dead) {
         if (!s.scene.present.includes(commander)) tool("npc_presence", { npc_id: commander, action: "enter" });
-        const out = tool("assign_mission", { template_id: pick(rng, s.offers.templateIds) });
+        const out = tool("assign_mission", { template_id: pick(rng, s.offers.templateIds), party: [] });
         if (out.ok) stats.missionsAssigned++;
       }
     }

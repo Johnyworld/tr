@@ -24,7 +24,7 @@ describe("임무와 전쟁 (파트 11)", () => {
     runAfterTimeAdvance(ctx);
     store.append({ type: "missions_offered", day: 1, templateIds: ["m_scout"] });
     executeTool("npc_presence", { npc_id: "npc_leader", action: "enter" }, ctx);
-    executeTool("assign_mission", { template_id: "m_scout" }, ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_scout" }, ctx);
     const check = (move: string) => ({ move, stat: move === "stealth" ? "agility" : "sense", difficulty: "normal", harm_on_failure: "none", harm_cause: "" });
     const act = (move: string) => ({ intent: "정찰", check: check(move), activity: null, deed: null, target: null, narration_summary: null, for_mission: true });
     executeTool("take_action", act("sense_danger"), ctx);

@@ -172,7 +172,7 @@ export function fireStorylet(ctx: ToolContext, storylet: StoryletContent, picked
     const label = storylet.cast[key]?.label ?? template.label;
     // 같은 틀의 다른 사람과 겉모습이 겹치지 않게 (12-262, PT17: 이야기 배역 감염체 둘이 같은 겉모습)
     const usedLooks = new Set(Object.values(now.characters).flatMap((c) => (c.extra ? [c.extra.look] : [])));
-    store.append({ type: "extra_spawned", character: createExtraCharacter(content, template, { id: extraId, label, zone: now.playerZone, time: now.time, usedNames, usedLooks }, rng) });
+    store.append({ type: "extra_spawned", character: createExtraCharacter(content, template, { id: extraId, label, zone: now.playerZone, time: now.time, usedNames, usedLooks, ...(storylet.cast[key]?.gender ? { gender: storylet.cast[key]!.gender } : {}) }, rng) });
     // 장면에 든 배역 엑스트라도 처음 마주친 기억을 남긴다 (12-378, PT48·49: 이야기 배역이 "원래 알던 사이다"로 나왔다)
     noteFirstMeeting(ctx, extraId);
     cast[key] = extraId;

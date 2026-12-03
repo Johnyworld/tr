@@ -26,7 +26,7 @@ describe("플레이 테스트 8", () => {
     const day = Math.floor(w.state().time / 1440) + 1;
     w.ctx().store.append({ type: "missions_offered", day, templateIds: ["guard_east_post"] });
     expect(w.executeTool("npc_presence", { npc_id: "a_taeho", action: "enter" }).ok).toBe(true);
-    expect(w.executeTool("assign_mission", { template_id: "guard_east_post" }).ok).toBe(true);
+    expect(w.executeTool("assign_mission", { party: [], template_id: "guard_east_post" }).ok).toBe(true);
     expect(w.runCheat("~kill me").ok).toBe(true);
     const heirId = w.successionOptions().find((o) => !o.id.startsWith("new:"))?.id;
     expect(heirId).toBeTruthy();

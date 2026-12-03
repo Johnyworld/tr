@@ -25,7 +25,7 @@ const check = (move: string) => ({
 describe("균형 C", () => {
   it("임무 판정이 빗나가면 30분이 들고, 세 번이면 그 조건이 닫힌다 (C2)", () => {
     const { store, ctx } = setup(() => 0); // 주사위 1+1, 늘 실패
-    expect(executeTool("assign_mission", { template_id: "m_scout" }, ctx).ok).toBe(true);
+    expect(executeTool("assign_mission", { party: [], template_id: "m_scout" }, ctx).ok).toBe(true);
     const t0 = store.getState().time;
     const first = executeTool("take_action", check("sense_danger"), ctx);
     expect(first.ok && first.resultText).toContain("30분을 더 썼다");
@@ -43,11 +43,11 @@ describe("균형 C", () => {
     const { store, ctx } = setup();
     for (let i = 0; i < MISSIONS_PER_DAY; i++) {
       store.append({ type: "missions_offered", day: 1, templateIds: ["m_guard"] });
-      expect(executeTool("assign_mission", { template_id: "m_guard" }, ctx).ok).toBe(true);
+      expect(executeTool("assign_mission", { party: [], template_id: "m_guard" }, ctx).ok).toBe(true);
       executeTool("abandon_mission", { reason: "다른 일" }, ctx);
     }
     store.append({ type: "missions_offered", day: 1, templateIds: ["m_guard"] });
-    const third = executeTool("assign_mission", { template_id: "m_guard" }, ctx);
+    const third = executeTool("assign_mission", { party: [], template_id: "m_guard" }, ctx);
     expect(!third.ok && third.error).toContain("하루");
   });
 
@@ -71,7 +71,7 @@ describe("균형 C", () => {
 
   it("불복종은 7일마다 하나씩 지워진다 (C8)", () => {
     const { store, ctx } = setup();
-    executeTool("assign_mission", { template_id: "m_guard" }, ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, ctx);
     executeTool("abandon_mission", { reason: "겁이 났다" }, ctx);
     expect(store.getState().characters.player!.disobedience).toBe(1);
     const now = store.getState().time;

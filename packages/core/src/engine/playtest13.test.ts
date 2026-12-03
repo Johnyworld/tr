@@ -125,7 +125,7 @@ describe("플레이 테스트 13 버그", () => {
     const commander = content.roles.role_d_medic!.commander!;
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["d_riverside_wounded"] });
-    const r = w.executeTool("assign_mission", { template_id: "d_riverside_wounded" });
+    const r = w.executeTool("assign_mission", { party: [], template_id: "d_riverside_wounded" });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     const m = activeMissionOf(w.state().missions, w.state().playerId)!;
     expect((m.deadline - m.assignedAt) / 60).toBeGreaterThan(content.missions.d_riverside_wounded!.deadline_hours);
@@ -146,7 +146,7 @@ describe("플레이 테스트 13 뒤 정한 것", () => {
     const guard = Object.values(content.missions).find((m) => content.roles.role_a_grunt!.missions.includes(m.id) && m.requirements.every((r) => "activity" in r && r.activity === "guard_duty") && !m.where)
       ?? Object.values(content.missions).find((m) => m.requirements.every((r) => "activity" in r && r.activity === "guard_duty") && !m.where)!;
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: [guard.id] });
-    expect(w.executeTool("assign_mission", { template_id: guard.id }).ok).toBe(true);
+    expect(w.executeTool("assign_mission", { party: [], template_id: guard.id }).ok).toBe(true);
     const m = activeMissionOf(w.state().missions, w.state().playerId)!;
     const need = (m.requirements[0] as { minutes: number }).minutes;
     const ctx = w.ctx();
@@ -174,7 +174,7 @@ describe("플레이 테스트 13의 남은 버그", () => {
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
     const guard = Object.values(content.missions).find((m) => m.requirements.length === 1 && m.requirements.every((r) => "activity" in r && r.activity === "guard_duty") && !m.where)!;
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: [guard.id] });
-    expect(w.executeTool("assign_mission", { template_id: guard.id }).ok).toBe(true);
+    expect(w.executeTool("assign_mission", { party: [], template_id: guard.id }).ok).toBe(true);
     const m = activeMissionOf(w.state().missions, w.state().playerId)!;
     const need = (m.requirements[0] as { minutes: number }).minutes;
     const before = w.state().time;
@@ -191,7 +191,7 @@ describe("플레이 테스트 13의 남은 버그", () => {
     const commander = content.roles.role_a_grunt!.commander!;
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
     const tid = w.state().offers!.templateIds[0]!;
-    expect(w.executeTool("assign_mission", { template_id: tid }).ok).toBe(true);
+    expect(w.executeTool("assign_mission", { party: [], template_id: tid }).ok).toBe(true);
     const m = activeMissionOf(w.state().missions, w.state().playerId)!;
     const merit = w.state().characters[w.state().playerId]!.merit;
     const enemy = enemyOf(w);
@@ -415,7 +415,7 @@ describe("상단·임무 (12-237)", () => {
     const commander = content.roles.role_b_guard!.commander!;
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["b_footprints"] });
-    const out = w.executeTool("assign_mission", { template_id: "b_footprints" });
+    const out = w.executeTool("assign_mission", { party: [], template_id: "b_footprints" });
     expect(out.ok, out.ok ? "" : out.error).toBe(true);
     const m = activeMissionOf(w.state().missions, w.state().playerId)!;
     expect(m.place?.zones).toContain("b_base");
@@ -587,7 +587,7 @@ describe("GM 부담 A (12-240)", () => {
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
     const t = Object.values(content.missions).find((m) => content.roles.role_a_grunt!.missions.includes(m.id) && !m.where && m.requirements.some((r) => "check" in r))!;
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: [t.id] });
-    expect(w.executeTool("assign_mission", { template_id: t.id }).ok).toBe(true);
+    expect(w.executeTool("assign_mission", { party: [], template_id: t.id }).ok).toBe(true);
     const ask = w.executeTool("report_mission", {});
     expect(ask.ok ? "" : ask.error).toContain("아직 다시 해 볼 수 있다");
     expect(w.executeTool("report_mission", { final: true }).ok).toBe(true);
@@ -680,7 +680,7 @@ describe("균형: 자원·흥정·직분 (플레이 테스트 13 뒤 정한 것)
     w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
     const t = Object.values(content.missions).find((m) => m.requirements.some((r) => "check" in r && r.check === "persuade"))!;
     w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: [t.id] });
-    expect(w.executeTool("assign_mission", { template_id: t.id }).ok).toBe(true);
+    expect(w.executeTool("assign_mission", { party: [], template_id: t.id }).ok).toBe(true);
     const m = activeMissionOf(w.state().missions, w.state().playerId)!;
     const r = m.requirements.find((x) => "check" in x && x.check === "persuade") as { alts?: string[] };
     expect(r.alts).toEqual(expect.arrayContaining(["intimidate", "deceive"]));

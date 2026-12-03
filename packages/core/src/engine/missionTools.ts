@@ -16,7 +16,8 @@ import { occupationOf } from "../game/occupation.ts";
 import { changeStanding } from "./growth.ts";
 import { issueArmory, issueOutfit, returnArmory } from "./armory.ts";
 import { playerCalls } from "../game/acquaintance.ts";
-import { assignBuddy, assignSquad, hasLooseMates, joinMissionParty, missionPartyPlan, releaseBuddies, type MissionPartyInput } from "./companionTools.ts";
+import { squadMembers, squadOf } from "./command.ts";
+import { assignBuddy, assignSquad, hasLooseMates, joinMissionParty, missionPartyPlan, partyChoices, releaseBuddies, type MissionPartyInput } from "./companionTools.ts";
 import { leaderOf } from "../rules/company.ts";
 import { disciplineOf, hasAccess } from "../game/culture.ts";
 import { josa } from "../text.ts";
@@ -175,13 +176,13 @@ function commanderOf(state: GameState, ctx: ToolContext) {
 
 /** 임무에 함께 나가는 사람 입력 (12-389 사용자 결정): assign_mission·improvise_mission이 같이 쓴다 */
 const partyFields = {
-  party: z.array(z.string()).max(4).default([]).describe("함께 나가는 같은 무리 사람 id (장면이나 이 구역에 있는 사람). 임무를 주는 상관보다 계급이 낮은 사람이나 상관 자신만. 분대장을 넣으면 squad나 alone을 꼭 정한다. 비우면 틀대로"),
+  party: z.union([z.literal("squad"), z.array(z.string()).max(6)]).nullable().default(null).describe("함께 나가는 사람: \"squad\"면 주인공의 분대를 통째로(분대원이면 분대장과 분대 동료, 분대장이면 자기 분대. 나설 수 없는 사람은 빠지고 알린다), 목록이면 같은 무리 사람 id(장면이나 이 구역. 임무를 주는 상관보다 계급이 낮은 사람이나 상관 자신만. 분대장을 넣으면 squad나 alone을 꼭 정한다), 혼자면 []. 짝·분대 임무에서 null이면 후보를 보이고 정하게 한다 (먼저 pair_up으로 붙은 같은 무리 동행이 있으면 그 사람들)"),
   squad: z.union([z.literal("all"), z.array(z.string())]).nullable().default(null).describe("party의 분대장이 데려가는 분대원: \"all\"이면 지금 나설 수 있는 분대원 모두(빠진 사람은 알린다), 목록이면 1~3명. 아니면 null"),
   alone: z.string().max(80).nullable().default(null).describe("party의 분대장이 분대원 없이 나서는 까닭 한 줄. 아니면 null"),
   leads: z.string().max(80).nullable().default(null).describe("함께 나가는 사람 가운데 가장 높은 계급이 주인공과 같을 때 누가 이끌지: 그 사람이면 까닭 한 줄, 주인공이면 \"player\". 계급으로 정해지면 null"),
 };
-function partyInputOf(input: { party: string[]; squad: "all" | string[] | null; alone: string | null; leads: string | null }): MissionPartyInput {
-  return { party: input.party, squad: input.squad, alone: input.alone?.trim() || null, leads: input.leads?.trim() || null };
+function partyInputOf(input: { party: "squad" | string[] | null; squad: "all" | string[] | null; alone: string | null; leads: string | null }): MissionPartyInput {
+  return { party: Array.isArray(input.party) ? input.party : [], squad: input.squad, alone: input.alone?.trim() || null, leads: input.leads?.trim() || null };
 }
 
 const assignMission = defineTool({
@@ -206,9 +207,15 @@ const assignMission = defineTool({
     }
     const template = ctx.content.missions[input.template_id];
     if (!template) return { ok: false, error: `알 수 없는 임무: ${input.template_id}` };
+    // 짝·분대 임무에서 함께 갈 사람을 정하지 않았으면 후보를 보이고 GM이 정하게 한다 (PT52 b·c, 사용자 결정)
+    if (input.party === null && (template.party === "pair" || template.party === "squad") && !hasLooseMates(state)) {
+      const choices = partyChoices(ctx, template.party, commander.id);
+      if (choices) return { ok: false, error: `${choices}. 지난 이야기·장면에서 정한 사람을 넣고, 남기로 한 사람·맡은 일이 있는 사람은 뺀다. 혼자 보내면 party: [] (시간은 흐르지 않았다).` };
+    }
     const partyIn = partyInputOf(input);
     const plan = partyIn.party.length ? missionPartyPlan(ctx, commander.id, partyIn) : null;
     if (typeof plan === "string") return { ok: false, error: plan };
+    if (input.party === "squad" && !squadMembers(state, ctx.content).length && !squadOf(state, ctx.content)) return { ok: false, error: "주인공에게 분대가 없다. 함께 갈 사람을 목록으로 넣거나 혼자면 party: []." };
 
     const mission: MissionInstance = {
       id: `m_${state.nextMissionNo}`,
@@ -233,7 +240,7 @@ const assignMission = defineTool({
       ...(template.unseen ? { unseen: true } : {}),
       status: "active",
     };
-    return launchMission(ctx, state, commander, mission, template, plan, partyIn);
+    return launchMission(ctx, state, commander, mission, template, plan, partyIn, input.party === null ? "auto" : input.party === "squad" ? "squad" : "decided");
   },
 });
 
@@ -314,6 +321,7 @@ const improviseMission = defineTool({
     const partyIn = partyInputOf(input);
     const plan = partyIn.party.length ? missionPartyPlan(ctx, commander.id, partyIn) : null;
     if (typeof plan === "string") return { ok: false, error: plan };
+    if (input.party === "squad" && !squadMembers(state, ctx.content).length && !squadOf(state, ctx.content)) return { ok: false, error: "주인공에게 분대가 없다. 함께 갈 사람을 목록으로 넣거나 혼자면 party: []." };
     const requirements: MissionInstance["requirements"] = [
       ...input.checks.map((c) => {
         const group = content.scenario.mission_move_groups.find((g) => g.includes(c));
@@ -340,7 +348,7 @@ const improviseMission = defineTool({
       improv,
       status: "active",
     };
-    return launchMission(ctx, state, commander, mission, { id: IMPROVISED_MISSION, ...(where ? { where } : {}) }, plan, partyIn);
+    return launchMission(ctx, state, commander, mission, { id: IMPROVISED_MISSION, ...(where ? { where } : {}) }, plan, partyIn, input.party === "squad" ? "squad" : "decided");
   },
 });
 
@@ -348,7 +356,7 @@ const improviseMission = defineTool({
 type LaunchSource = { id: string; carries?: Record<string, number>; collects?: Record<string, number>; party?: "solo" | "pair" | "squad"; where?: string | readonly string[] };
 
 /** 임무를 세계에 올리고 짐·인원·무장·채비·길을 붙여 결과 글을 만든다 (assign_mission·improvise_mission) */
-function launchMission(ctx: ToolContext, state: GameState, commander: Character, mission: MissionInstance, template: LaunchSource, plan: Exclude<ReturnType<typeof missionPartyPlan>, string> | null, partyIn: MissionPartyInput): ToolOutcome {
+function launchMission(ctx: ToolContext, state: GameState, commander: Character, mission: MissionInstance, template: LaunchSource, plan: Exclude<ReturnType<typeof missionPartyPlan>, string> | null, partyIn: MissionPartyInput, mode: "auto" | "decided" | "squad"): ToolOutcome {
     ctx.store.append({ type: "mission_assigned", mission });
     // 배달 일감의 짐 (F5): 상관이 건넨다
     const cargo = Object.entries(template.carries ?? {});
@@ -360,9 +368,11 @@ function launchMission(ctx: ToolContext, state: GameState, commander: Character,
       (collects.length ? `\n받아 올 값: ${collects.map(([id, q]) => `${ctx.content.items[id]?.name ?? id} ×${q}`).join(", ")} (${cargo.length ? "짐을 넘기면" : "임무 판정에 성공하면"} 상대가 건넨다. 보고 때 상관에게 넘겨야 완수, 지니지 않았으면 일부 완수)` : "");
     // 함께 나가는 사람 (12-389 사용자 결정): GM이 party로 정했으면 그 사람들, 먼저 pair_up으로 붙은 같은 무리 동행이 있으면 그 사람들이 이 임무에 묶인다.
     // 아니면 틀대로 (12-384): 분대 임무면 분대가, 짝 임무면 같은 무리 동료 하나(같은 분대 먼저)가 붙는다. 분대가 없는 자리면 짝으로
-    const chosen = plan || hasLooseMates(ctx.store.getState()) ? joinMissionParty(ctx, mission.id, plan ?? { ids: [], leader: null, missing: [] }, partyIn.alone, partyIn.leads) : null;
-    const squad = !chosen && template.party === "squad" ? assignSquad(ctx, mission.id) : null;
-    const wantsPair = !chosen && (template.party === "pair" || (template.party === "squad" && !squad));
+    // "squad"면 분대를 통째로 (12-384의 분대 붙이기), 정했거나 먼저 붙은 동행이 있으면 그 사람들, 아니면(후보가 없을 때) 틀대로
+    const settled = mode === "decided" || (mode === "auto" && hasLooseMates(ctx.store.getState()));
+    const chosen = settled ? joinMissionParty(ctx, mission.id, plan ?? { ids: [], leader: null, missing: [] }, partyIn.alone, partyIn.leads) || (template.party === "pair" || template.party === "squad" ? "\n혼자 나선다 (함께 갈 사람을 붙이지 않았다). 짝을 지어내지 않는다." : "") : null;
+    const squad = mode === "squad" || (!settled && template.party === "squad") ? assignSquad(ctx, mission.id) : null;
+    const wantsPair = !settled && mode !== "squad" && (template.party === "pair" || (template.party === "squad" && !squad));
     const buddy = wantsPair ? assignBuddy(ctx, mission.id, commander.id) : null;
     const after = ctx.store.getState();
     const lead = squad?.joined.length ? leaderOf(after, ctx.content) : null;
@@ -581,7 +591,7 @@ const reportMission = defineTool({
     const handiwork = reported.requirements.some((r) => "activity" in r && r.activity === "work");
     // 분대를 데리고 직접 이끈 일도 같이 나선 사람이 있는 일이다 (PT21 분대장: 이끈 수색에 "분대를 보내지 않은 일")
     const led = activeCompanions(ctx.store.getState()).some((id) => ctx.store.getState().bonds[id]?.kind === "squad");
-    const party = Object.values(ctx.store.getState().bonds ?? {}).some((b) => b.kind === "buddy" && b.missionId === mission.id) || handed.length > 0 || handiwork || led;
+    const party = Object.values(ctx.store.getState().bonds ?? {}).some((b) => (b.kind === "buddy" || b.kind === "squad") && b.missionId === mission.id) || handed.length > 0 || handiwork || led;
     if (supplies && party && result.outcome !== "failed" && ctx.store.getState().factions[lender]) {
       for (const [resource, amount] of Object.entries(supplies)) {
         const delta = result.outcome === "success" ? amount! : Math.trunc(amount! / 2);

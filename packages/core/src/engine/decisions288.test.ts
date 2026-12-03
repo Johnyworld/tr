@@ -73,7 +73,7 @@ describe("PT22 뒤 고친 것 (12-288)", () => {
     if (!gun) return; // 시작 짐이 가벼우면 사물함에 총이 없다
     w.ctx().store.append({ type: "missions_offered", day: 1, templateIds: ["y_shore_watch"] });
     w.executeTool("npc_presence", { npc_id: content.roles.role_y_islander!.commander!, action: "enter" });
-    const r = w.executeTool("assign_mission", { template_id: "y_shore_watch" });
+    const r = w.executeTool("assign_mission", { party: [], template_id: "y_shore_watch" });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     expect(w.state().stashes[s.playerId]?.[s.playerZone!]?.[gun] ?? 0).toBe(0);
   });

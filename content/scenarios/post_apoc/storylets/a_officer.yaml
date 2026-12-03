@@ -334,7 +334,7 @@
     dispositions: [{ from: faction_b, to: faction_a, lte: 0 }]
   cast:
     liaison: { ids: [b_seungmin] }
-    stray: { extra: refugee, label: 보따리를 진 버들마을 여자 }
+    stray: { extra: refugee, label: 보따리를 진 버들마을 여자, gender: female }
   setup: '정문이 소란하다. 버들마을이 연합에서 발을 뺐다는 소식이 돈 다음 날이다. {liaison:이/가} 완장에서 초록 띠만 남기고 버들마을 표시를 뜯어낸 채 서 있고, 뒤로 {stray} 같은 사람 몇이 보따리를 지고 기다린다. "받아 주시겠습니까. 저는 붉은연합 밑에서는 못 삽니다."'
   ai_direction: 표승민과 몇 사람은 대표 장현우의 결정을 따르지 않고 넘어왔다. 이들을 받으면 입이 늘고, 버들마을과의 사이는 더 틀어지지만 무리 안의 원칙은 지킨다. 돌려보내면 그들은 갈 곳이 없다. 최선희는 받자고 할 것이다. 버리지 않는다는 원칙이 시험받는 장면이다.
   choices:

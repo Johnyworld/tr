@@ -274,6 +274,12 @@ export function storyPlaces(state: GameState, content: Content, places: PlaceSpe
  * gate 1(담 안), gate 너머는 1 + gate에서 몇 칸. 담 없는 구역은 길에서 몇 칸. 가장 깊은 칸(infiltration.depths)에서 멈춘다.
  * 장소가 없는 구역은 null (잠입이 깊이만 따로 센다)
  */
+/** 담 안에 있는지: 담 있는 구역이면 깊이 1 이상, 담이 없는 구역이면 늘 true (PT52: 거점의 담 밖 길로 나선 때를 알려고) */
+export function withinWalls(state: GameState, content: Content): boolean {
+  const walled = placesIn(state, content, state.playerZone).some((p) => p.gate);
+  return !walled || (depthAt(state, content) ?? 0) >= 1;
+}
+
 export function depthAt(state: GameState, content: Content, placeId: string | null = state.playerPlace, zone: string | null = state.playerZone): number | null {
   const places = placesIn(state, content, zone);
   if (!places.length) return null;

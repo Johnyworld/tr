@@ -106,14 +106,14 @@ describe("임무와 평판", () => {
     spreadRumors(ctx);
     store.append({ type: "missions_offered", day: 1, templateIds: ["m_guard", "m_scout"] });
     executeTool("npc_presence", { npc_id: "npc_leader", action: "enter" }, ctx);
-    executeTool("assign_mission", { template_id: "m_guard" }, ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_guard" }, ctx);
     executeTool("take_action", { intent: "행동", check: null, deed: null, target: null, narration_summary: null, for_mission: true, activity: { kind: "guard_duty", until: null } }, ctx);
     executeTool("report_mission", {}, ctx);
     expect(store.getState().relations.npc_leader?.player?.trust ?? 0).toBe(0);
     expect(store.getState().relations.npc_leader?.player?.respect ?? 0).toBe(0);
     // 판정이 걸린 정찰을 다 해냈다
     store.append({ type: "missions_offered", day: 1, templateIds: ["m_scout"] });
-    executeTool("assign_mission", { template_id: "m_scout" }, ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_scout" }, ctx);
     const scout = Object.values(store.getState().missions).find((m) => m.status === "active")!;
     store.append({ type: "mission_requirement_met", missionId: scout.id, index: 0 });
     store.append({ type: "mission_requirement_met", missionId: scout.id, index: 1 });
@@ -125,7 +125,7 @@ describe("임무와 평판", () => {
     const now = store.getState().time;
     store.append({ type: "time_advanced", activity: "wait", from: now, to: now + 1440 });
     store.append({ type: "missions_offered", day: Math.floor(store.getState().time / 1440) + 1, templateIds: ["m_scout"] });
-    executeTool("assign_mission", { template_id: "m_scout" }, ctx);
+    executeTool("assign_mission", { party: [], template_id: "m_scout" }, ctx);
     const trustBefore = store.getState().relations.npc_leader?.player?.trust ?? 0;
     executeTool("abandon_mission", { reason: "겁이 났다" }, ctx);
     expect(store.getState().relations.npc_leader?.player?.trust ?? 0).toBeLessThan(trustBefore);

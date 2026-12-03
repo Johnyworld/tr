@@ -139,7 +139,7 @@ describe("도구·콘텐츠 (12-251)", () => {
       const commander = content.roles.role_e_porter!.commander!;
       w.executeTool("npc_presence", { npc_id: commander, action: "enter" });
       w.ctx().store.append({ type: "missions_offered", day: Math.floor(w.state().time / 1440) + 1, templateIds: ["e_debt_run"] });
-      const got = w.executeTool("assign_mission", { template_id: "e_debt_run" });
+      const got = w.executeTool("assign_mission", { party: [], template_id: "e_debt_run" });
       expect(got.ok, got.ok ? "" : got.error).toBe(true);
       // 12-302: 장터와 강변 사이에 길목(강둑 나루길)이 생겼다
       stepToRoad(w, "ferry_levee");

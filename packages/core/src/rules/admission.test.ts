@@ -248,7 +248,7 @@ describe("받아들임: 들어갈 자리", () => {
     expect(chiefVisits(w.state(), content, chief)).toBe(true);
     const offer = w.state().offers?.templateIds[0];
     expect(offer).toBeTruthy();
-    const r = w.executeTool("assign_mission", { template_id: offer! });
+    const r = w.executeTool("assign_mission", { party: [], template_id: offer! });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     expect(r.ok && r.resultText).toContain("건너와 거점에 들렀다");
     // 오늘은 다시 들르지 않는다

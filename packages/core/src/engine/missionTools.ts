@@ -16,7 +16,7 @@ import { occupationOf } from "../game/occupation.ts";
 import { changeStanding } from "./growth.ts";
 import { issueArmory, issueOutfit, returnArmory } from "./armory.ts";
 import { playerCalls } from "../game/acquaintance.ts";
-import { assignBuddy, assignSquad, releaseBuddies } from "./companionTools.ts";
+import { assignBuddy, assignSquad, hasLooseMates, joinMissionParty, missionPartyPlan, releaseBuddies, type MissionPartyInput } from "./companionTools.ts";
 import { leaderOf } from "../rules/company.ts";
 import { disciplineOf, hasAccess } from "../game/culture.ts";
 import { josa } from "../text.ts";
@@ -83,8 +83,10 @@ import { captivesOf, offerStillOpen,
   pickDailyOffers,
   type MissionInstance,
   commanderOf as commanderIdOf,
+  IMPROVISED_MISSION,
+  missionSource,
 } from "../game/missions.ts";
-import { defineTool, signed, type ToolContext, type ToolDisplayEvent } from "./toolkit.ts";
+import { defineTool, signed, type ToolContext, type ToolDisplayEvent, type ToolOutcome } from "./toolkit.ts";
 import { recordDeed, learn } from "./reputationTools.ts";
 import { grantRewards } from "./rewards.ts";
 import { itemResource } from "./market.ts";
@@ -171,28 +173,31 @@ function commanderOf(state: GameState, ctx: ToolContext) {
   return commander && !commander.dead && !commander.away && !heldOf(commander) ? commander : undefined;
 }
 
+/** 임무에 함께 나가는 사람 입력 (12-389 사용자 결정): assign_mission·improvise_mission이 같이 쓴다 */
+const partyFields = {
+  party: z.array(z.string()).max(4).default([]).describe("함께 나가는 같은 무리 사람 id (장면이나 이 구역에 있는 사람). 임무를 주는 상관보다 계급이 낮은 사람이나 상관 자신만. 분대장을 넣으면 squad나 alone을 꼭 정한다. 비우면 틀대로"),
+  squad: z.union([z.literal("all"), z.array(z.string())]).nullable().default(null).describe("party의 분대장이 데려가는 분대원: \"all\"이면 지금 나설 수 있는 분대원 모두(빠진 사람은 알린다), 목록이면 1~3명. 아니면 null"),
+  alone: z.string().max(80).nullable().default(null).describe("party의 분대장이 분대원 없이 나서는 까닭 한 줄. 아니면 null"),
+  leads: z.string().max(80).nullable().default(null).describe("함께 나가는 사람 가운데 가장 높은 계급이 주인공과 같을 때 누가 이끌지: 그 사람이면 까닭 한 줄, 주인공이면 \"player\". 계급으로 정해지면 null"),
+};
+function partyInputOf(input: { party: string[]; squad: "all" | string[] | null; alone: string | null; leads: string | null }): MissionPartyInput {
+  return { party: input.party, squad: input.squad, alone: input.alone?.trim() || null, leads: input.leads?.trim() || null };
+}
+
 const assignMission = defineTool({
   name: "assign_mission",
   description:
     "상관이 플레이어 캐릭터에게 오늘의 임무를 내린다. 상관이 장면에 있어야 하고, <상태>의 '오늘 받을 수 있는 임무' 중에서만 고를 수 있다. " +
-    "한 번에 하나의 임무만 맡는다. 기한과 해야 할 일은 시스템이 정한다.",
+    "한 번에 하나의 임무만 맡는다. 기한과 해야 할 일은 시스템이 정한다. " +
+    "함께 나갈 사람이 장면에서 정해졌으면 party에 (비우면 틀대로: 짝 임무는 무리 동료 하나, 분대 임무는 분대). 목록에 맥락에 맞는 일이 없으면 improvise_mission.",
   schema: z.strictObject({
     template_id: z.string().describe("오늘 받을 수 있는 임무의 id"),
+    ...partyFields,
   }),
   run(input, ctx) {
-    const state = ctx.store.getState();
-    const player = state.characters[state.playerId];
-    if (!player || player.dead) return { ok: false, error: "사망한 캐릭터는 임무를 받을 수 없습니다." };
-    if (pausedWhileHeld(state, "assign")) return { ok: false, error: "갇혀 있어 임무를 받을 수 없다." };
-    // 열린 이야기가 있어도 임무를 받고 보고한다 (12-376 사용자 결정, PT48 f: 보고할 상관이 그 이야기 인물인데도 막혔다). 이야기는 그대로 열려 있다
-    const commander = commanderOf(state, ctx);
-    if (!commander) return { ok: false, error: "임무를 내릴 상관이 없습니다." };
-    if (!meetHere(ctx, commander.id)) {
-      const where = whereLabel(state, ctx.content, commander.id);
-      return { ok: false, error: `임무는 상관(${commander.name})이 직접 내린다. ${where ? `지금 ${where}. ` : ""}같은 구역에 있으면 npc_presence로 들이고, 다른 구역이면 그곳으로 간다.` };
-    }
-    const current = activeMissionOf(state.missions, player.id);
-    if (current) return { ok: false, error: `이미 수행 중인 임무가 있습니다: ${current.title}` };
+    const gate = missionGate(ctx);
+    if (typeof gate === "string") return { ok: false, error: gate };
+    const { state, player, commander } = gate;
     if (state.offers?.day !== dayOf(state.time) || !state.offers.templateIds.includes(input.template_id)) {
       return { ok: false, error: `오늘 받을 수 있는 임무가 아닙니다: ${input.template_id}` };
     }
@@ -201,9 +206,9 @@ const assignMission = defineTool({
     }
     const template = ctx.content.missions[input.template_id];
     if (!template) return { ok: false, error: `알 수 없는 임무: ${input.template_id}` };
-    // 하루에 받을 수 있는 임무 수 (플레이 테스트 11, C3: 하루 셋)
-    const today = Object.values(state.missions).filter((m) => m.assigneeId === player.id && dayOf(m.assignedAt) === dayOf(state.time)).length;
-    if (today >= MISSIONS_PER_DAY) return { ok: false, error: `오늘은 이미 임무를 ${today}개 받았다 (하루 ${MISSIONS_PER_DAY}개까지). 내일 받는다.` };
+    const partyIn = partyInputOf(input);
+    const plan = partyIn.party.length ? missionPartyPlan(ctx, commander.id, partyIn) : null;
+    if (typeof plan === "string") return { ok: false, error: plan };
 
     const mission: MissionInstance = {
       id: `m_${state.nextMissionNo}`,
@@ -228,18 +233,136 @@ const assignMission = defineTool({
       ...(template.unseen ? { unseen: true } : {}),
       status: "active",
     };
+    return launchMission(ctx, state, commander, mission, template, plan, partyIn);
+  },
+});
+
+/** 임무를 받을 수 있는지 (assign_mission·improvise_mission): 살아 있고, 갇히지 않았고, 상관이 장면에 있고, 맡은 임무가 없고, 오늘 받은 수가 남았다 */
+function missionGate(ctx: ToolContext): string | { state: GameState; player: Character; commander: Character } {
+  const state = ctx.store.getState();
+  const player = state.characters[state.playerId];
+  if (!player || player.dead) return "사망한 캐릭터는 임무를 받을 수 없습니다.";
+  if (pausedWhileHeld(state, "assign")) return "갇혀 있어 임무를 받을 수 없다.";
+  // 열린 이야기가 있어도 임무를 받고 보고한다 (12-376 사용자 결정, PT48 f: 보고할 상관이 그 이야기 인물인데도 막혔다). 이야기는 그대로 열려 있다
+  const commander = commanderOf(state, ctx);
+  if (!commander) return "임무를 내릴 상관이 없습니다.";
+  if (!meetHere(ctx, commander.id)) {
+    const where = whereLabel(state, ctx.content, commander.id);
+    return `임무는 상관(${commander.name})이 직접 내린다. ${where ? `지금 ${where}. ` : ""}같은 구역에 있으면 npc_presence로 들이고, 다른 구역이면 그곳으로 간다.`;
+  }
+  const current = activeMissionOf(state.missions, player.id);
+  if (current) return `이미 수행 중인 임무가 있습니다: ${current.title}`;
+  // 하루에 받을 수 있는 임무 수 (플레이 테스트 11, C3: 하루 셋)
+  const today = Object.values(state.missions).filter((m) => m.assigneeId === player.id && dayOf(m.assignedAt) === dayOf(state.time)).length;
+  if (today >= MISSIONS_PER_DAY) return `오늘은 이미 임무를 ${today}개 받았다 (하루 ${MISSIONS_PER_DAY}개까지). 내일 받는다.`;
+  return { state, player, commander };
+}
+
+/** 즉흥 임무에 쓸 수 있는 판정: 콘텐츠의 임무 틀에 나오는 판정 */
+function missionChecks(content: Content): string[] {
+  return [...new Set(Object.values(content.missions).flatMap((m) => m.requirements.flatMap((r) => ("check" in r ? [r.check] : []))))].sort();
+}
+
+/** 즉흥 임무의 창고 몫: 그 자원을 찾아오는 틀 임무들의 몫 가운데값 (숫자는 코드가 정한다, 원칙 2) */
+function improvSupplies(content: Content, resource: string): Record<string, number> | undefined {
+  const xs = Object.values(content.missions)
+    .filter((m) => m.requirements.some((r) => "bring" in r && r.bring === resource))
+    .map((m) => (m.supplies as Partial<Record<string, number>> | undefined)?.[resource])
+    .filter((n): n is number => typeof n === "number")
+    .sort((a, b) => a - b);
+  return xs.length ? { [resource]: xs[Math.floor(xs.length / 2)]! } : undefined;
+}
+
+/** 즉흥 임무의 기한 (급함만 GM이 고르고 시각은 코드가 정한다): 급함 낮 8시간, 보통 다음 날 저녁(멀면 이틀), 넉넉함 이틀 */
+const IMPROV_DEADLINE = { urgent: { hours: 8, urgent: true }, normal: { hours: 12, urgent: false }, relaxed: { hours: 48, urgent: false } } as const;
+
+const improviseMission = defineTool({
+  name: "improvise_mission",
+  description:
+    "즉흥 임무 (12-389): 오늘 받을 수 있는 임무 목록에 맥락에 맞는 일이 없거나, 장면에서 이미 이야기된 일(예: 분대 수색에 따라가 약 찾기)을 상관이 임무로 내릴 때. " +
+    "상관이 장면에 있어야 하고 하루 한 번까지. GM은 제목·브리핑·할 곳·할 일(판정 1~3, 찾아올 자원)·기한의 급함·함께 나가는 사람을 정하고, 기한 시각·찾아올 양(1)·창고 몫·공적은 시스템이 정한다. " +
+    "함께 나가는 사람은 party에 (상관보다 계급이 낮은 사람이나 상관 자신. 분대장을 넣으면 squad: \"all\"·목록이나 alone). party를 비우면 혼자 간다. 판정이 없는 일은 임무가 아니라 행동이나 동행이다",
+  schema: z.strictObject({
+    title: z.string().min(2).max(30).describe("임무 이름 (예: 태호 분대 수색에 붙어 약 찾기)"),
+    briefing: z.string().min(5).max(160).describe("상관이 내리는 한두 문장"),
+    where: z.string().nullable().describe("할 곳: outside(거점 밖 어디든) / near(거점과 맞닿은 곳) / enemy(적대하는 무리의 땅) / 구역 id. 거점 안 일이면 null"),
+    checks: z.array(z.string()).min(1).max(3).describe("해내야 할 판정 1~3개 (그 자리에서 대가 있는 성공 이상). 쓸 수 있는 판정은 오류 문구에 나온다"),
+    bring: z.string().nullable().default(null).describe("찾아올 자원 id (식량·물·약 등, 1개). 아니면 null"),
+    learns: z.string().max(120).nullable().default(null).describe("해내면 주인공이 알게 되는 것 한 줄 (알아 오기 일). 아니면 null"),
+    urgency: z.enum(["urgent", "normal", "relaxed"]).describe("urgent 오늘 낮 안에 / normal 다음 날 저녁까지 / relaxed 이틀"),
+    armed: z.boolean().default(false).describe("무장이 필요한 작전이면 true (무기고가 빌려주고 끝나면 반납)"),
+    ...partyFields,
+  }),
+  run(input, ctx) {
+    const gate = missionGate(ctx);
+    if (typeof gate === "string") return { ok: false, error: gate };
+    const { state, player, commander } = gate;
+    const { content } = ctx;
+    if (!player.factionId) return { ok: false, error: "무리에 속하지 않으면 임무를 받지 않는다." };
+    if (Object.values(state.missions).some((m) => m.assigneeId === player.id && m.templateId === IMPROVISED_MISSION && dayOf(m.assignedAt) === dayOf(state.time))) {
+      return { ok: false, error: "즉흥 임무는 하루 한 번이다. 오늘 받을 수 있는 임무 목록에서 고르거나 내일 내린다." };
+    }
+    const where = input.where?.trim() || null;
+    if (where && !["outside", "near", "enemy"].includes(where) && !content.locations[where]) return { ok: false, error: `알 수 없는 곳: ${where} (outside / near / enemy / 구역 id / null)` };
+    const allowed = missionChecks(content);
+    const badCheck = input.checks.find((c) => !allowed.includes(c));
+    if (badCheck) return { ok: false, error: `임무에 쓸 수 없는 판정: ${badCheck}. 쓸 수 있는 판정: ${allowed.join(", ")}` };
+    if (new Set(input.checks).size !== input.checks.length) return { ok: false, error: "같은 판정을 두 번 넣지 않는다." };
+    const resources = content.scenario.resources.map((r) => r.id);
+    if (input.bring && !resources.includes(input.bring)) return { ok: false, error: `찾아올 수 있는 자원: ${resources.join(", ")}` };
+    if (where && missionPlace(state, content, where, player.factionId) === null) return { ok: false, error: `${where}: 지금 임무로 갈 수 있는 곳이 아니다.` };
+    const partyIn = partyInputOf(input);
+    const plan = partyIn.party.length ? missionPartyPlan(ctx, commander.id, partyIn) : null;
+    if (typeof plan === "string") return { ok: false, error: plan };
+    const requirements: MissionInstance["requirements"] = [
+      ...input.checks.map((c) => {
+        const group = content.scenario.mission_move_groups.find((g) => g.includes(c));
+        return { check: c, min_outcome: "partial" as const, ...(group ? { alts: group.filter((m) => m !== c) } : {}) };
+      }),
+      ...(input.bring ? [{ bring: input.bring, quantity: 1 }] : []),
+    ];
+    const due = IMPROV_DEADLINE[input.urgency];
+    const supplies = input.bring ? improvSupplies(content, input.bring) : undefined;
+    const improv = { ...(where ? { where } : {}), ...(supplies ? { supplies } : {}), ...(input.armed ? { armed: true } : {}), ...(input.learns?.trim() ? { learns: input.learns.trim() } : {}) };
+    const mission: MissionInstance = {
+      id: `m_${state.nextMissionNo}`,
+      templateId: IMPROVISED_MISSION,
+      title: maskUnknownNames(state, content, input.title.trim()),
+      briefing: maskUnknownNames(state, content, input.briefing.trim()),
+      assigneeId: player.id,
+      giverId: commander.id,
+      assignedAt: state.time,
+      deadline: missionDeadline(state.time, due.hours, due.urgent, travelAllowance(ctx, where, player.factionId), errandTrip(ctx, { where, requirements: requirements as MissionRequirement[] })),
+      requirements,
+      place: missionPlace(state, content, where ?? undefined, player.factionId),
+      progress: requirements.map(() => 0),
+      fails: requirements.map(() => 0),
+      improv,
+      status: "active",
+    };
+    return launchMission(ctx, state, commander, mission, { id: IMPROVISED_MISSION, ...(where ? { where } : {}) }, plan, partyIn);
+  },
+});
+
+/** 임무 틀 가운데 받은 뒤에 쓰는 것 (콘텐츠 템플릿이나 즉흥 임무) */
+type LaunchSource = { id: string; carries?: Record<string, number>; collects?: Record<string, number>; party?: "solo" | "pair" | "squad"; where?: string | readonly string[] };
+
+/** 임무를 세계에 올리고 짐·인원·무장·채비·길을 붙여 결과 글을 만든다 (assign_mission·improvise_mission) */
+function launchMission(ctx: ToolContext, state: GameState, commander: Character, mission: MissionInstance, template: LaunchSource, plan: Exclude<ReturnType<typeof missionPartyPlan>, string> | null, partyIn: MissionPartyInput): ToolOutcome {
     ctx.store.append({ type: "mission_assigned", mission });
     // 배달 일감의 짐 (F5): 상관이 건넨다
     const cargo = Object.entries(template.carries ?? {});
-    for (const [id, q] of cargo) ctx.store.append({ type: "item_granted", to: player.id, itemId: id, quantity: q });
+    for (const [id, q] of cargo) ctx.store.append({ type: "item_granted", to: mission.assigneeId, itemId: id, quantity: q });
     if (cargo.length) ctx.store.append({ type: "cargo_set", missionId: mission.id, items: Object.fromEntries(cargo) });
     const collects = Object.entries(template.collects ?? {});
     const cargoLine =
       (cargo.length ? `\n짐을 받았다: ${cargo.map(([id, q]) => `${ctx.content.items[id]?.name ?? id} ×${q}`).join(", ")} (맡은 짐이다. 임무 자리에서 일을 하면 넘긴다)` : "") +
       (collects.length ? `\n받아 올 값: ${collects.map(([id, q]) => `${ctx.content.items[id]?.name ?? id} ×${q}`).join(", ")} (${cargo.length ? "짐을 넘기면" : "임무 판정에 성공하면"} 상대가 건넨다. 보고 때 상관에게 넘겨야 완수, 지니지 않았으면 일부 완수)` : "");
-    // 인원 (12-384): 분대 임무면 분대가, 짝 임무면 같은 무리 동료 하나(같은 분대 먼저)가 붙는다. 분대가 없는 자리면 짝으로
-    const squad = template.party === "squad" ? assignSquad(ctx, mission.id) : null;
-    const wantsPair = template.party === "pair" || (template.party === "squad" && !squad);
+    // 함께 나가는 사람 (12-389 사용자 결정): GM이 party로 정했으면 그 사람들, 먼저 pair_up으로 붙은 같은 무리 동행이 있으면 그 사람들이 이 임무에 묶인다.
+    // 아니면 틀대로 (12-384): 분대 임무면 분대가, 짝 임무면 같은 무리 동료 하나(같은 분대 먼저)가 붙는다. 분대가 없는 자리면 짝으로
+    const chosen = plan || hasLooseMates(ctx.store.getState()) ? joinMissionParty(ctx, mission.id, plan ?? { ids: [], leader: null, missing: [] }, partyIn.alone, partyIn.leads) : null;
+    const squad = !chosen && template.party === "squad" ? assignSquad(ctx, mission.id) : null;
+    const wantsPair = !chosen && (template.party === "pair" || (template.party === "squad" && !squad));
     const buddy = wantsPair ? assignBuddy(ctx, mission.id, commander.id) : null;
     const after = ctx.store.getState();
     const lead = squad?.joined.length ? leaderOf(after, ctx.content) : null;
@@ -252,7 +375,7 @@ const assignMission = defineTool({
     const armoryLine = issueArmory(ctx, mission);
     // 바깥 일이면 나갈 채비 (12-365): 지니지 않은 것만
     const outfitLine = outsideMission(state, ctx.content, template.where) ? issueOutfit(ctx) : null;
-    const buddyLine = (armoryLine ? `\n${armoryLine}` : "") + (outfitLine ? `\n${outfitLine}` : "") + squadLine + (buddy ? `\n짝: ${josa(`${playerCalls(ctx.store.getState(), ctx.content, buddy)}(${buddy})`, "이/가")} 이 임무 동안 함께 다닌다 (2인 1조). 임무가 끝나면 자기 자리로 돌아간다.` : wantsPair ? "\n짝: 이 임무는 둘이 짝지어 나서는 것이 규칙인데, 지금은 곁에 붙일 여유 인원이 없어 혼자 나선다 (불이익 없음). 상관이 그렇게 한마디 하는 정도로만 서술하고 짝을 지어내지 않는다." : "");
+    const buddyLine = (armoryLine ? `\n${armoryLine}` : "") + (outfitLine ? `\n${outfitLine}` : "") + (chosen ?? "") + squadLine + (buddy ? `\n짝: ${josa(`${playerCalls(ctx.store.getState(), ctx.content, buddy)}(${buddy})`, "이/가")} 이 임무 동안 함께 다닌다 (2인 1조). 임무가 끝나면 자기 자리로 돌아간다.` : wantsPair ? "\n짝: 이 임무는 둘이 짝지어 나서는 것이 규칙인데, 지금은 곁에 붙일 여유 인원이 없어 혼자 나선다 (불이익 없음). 상관이 그렇게 한마디 하는 정도로만 서술하고 짝을 지어내지 않는다." : "");
     // 가는 길 (플레이 테스트 11: "남쪽 텃밭"이 어디로 이어지는지 몰라 반나절을 헤맸다)
     const route = mission.place?.zone && state.playerZone ? routeBetween(ctx.content, state.playerZone, mission.place.zone) : null;
     const routeLine = route && route.length > 1 ? `\n가는 길: ${route.map((z) => `${ctx.content.locations[z]?.name ?? z}(${z})`).join(" → ")}` : mission.place?.zone && route === null ? "\n가는 길: 지금 아는 길로는 닿지 않는다" : "";
@@ -270,8 +393,7 @@ const assignMission = defineTool({
         `상관(${playerCalls(state, ctx.content, commander.id)})이 임무를 지시하는 장면을 서술하라. 해야 할 일과 기한(대략적인 표현으로)을 상관의 말투로 전한다. 보고도 이 사람에게 한다.`,
       display: { type: "mission", event: "assigned", title: mission.title, detail: `기한 ${formatTime(mission.deadline)}` },
     };
-  },
-});
+}
 
 /** 채우지 못한 결과 조건 (일부 완수·실패의 까닭을 보인다) */
 function unmetLines(s: Scenario, mission: MissionInstance): string[] {
@@ -350,7 +472,7 @@ const reportMission = defineTool({
     }
     ctx.store.append({ type: "cargo_set", missionId: mission.id, items: {} });
     const reported = ctx.store.getState().missions[mission.id]!;
-    const outside = outsideMission(state, ctx.content, ctx.content.missions[mission.templateId]?.where);
+    const outside = outsideMission(state, ctx.content, missionSource(ctx.content, mission)?.where);
     const evaluated = evaluateMission(reported, state.time, short, outside);
     // 늦은 보고 (12-369, 사용자 결정: 기한이 아니라 보고가 임무를 끝낸다). 탓할 수 없는 까닭(공통 규칙 2)이 있으면 늦은 만큼 깎지 않고,
     // 까닭 없이(아무 시도 없이) 빈손이면 예전의 기한 초과처럼 무리의 규율로 셈한다. 바깥 일도 같다: 해 보다 못 한 것만 꾸짖지 않는다 (12-363)
@@ -452,7 +574,7 @@ const reportMission = defineTool({
     const putDown = clearSteps > 0 ? putDownInfected(ctx, [worst?.zone, base].filter((z): z is string => !!z), `소탕: ${mission.title}`) : [];
     // 수색·채집 일감은 구해 온 몫이 그 무리 창고로 들어간다. 일부 완수는 절반
     const supplied: string[] = [];
-    const supplies = ctx.content.missions[mission.templateId]?.supplies;
+    const supplies = missionSource(ctx.content, mission)?.supplies;
     // 같이 나선 사람(임무 짝)이 있거나 구해 온 것을 건넸을 때만 (플레이 테스트 12: 혼자 빈손으로 왔는데 창고가 늘었다)
     // 건네기 조건이 있는 일감도 실제로 건넨 것이 있어야 한다 (플레이 테스트 13: 빈손 일부 완수에 창고가 늘었다)
     // 손으로 하는 일(work, 그물 걷기·물 긷기)은 주인공이 한 일 자체가 산출이다 (설계 목록 5-1, PT16~18 섬: 혼자 그물을 걷었는데 "분대를 보내지 않은 일")
@@ -472,7 +594,7 @@ const reportMission = defineTool({
     const occ = occupationOf(ctx.content, ctx.store.getState().characters[mission.assigneeId]);
     const occNote = occ?.missions.includes(mission.templateId) && result.outcome === "success" ? changeStanding(ctx, mission.assigneeId, 1, `일감: ${mission.title}`) : null;
     // 완수하면 알게 되는 것 (12-237)
-    const learns = result.outcome === "success" ? ctx.content.missions[mission.templateId]?.learns : undefined;
+    const learns = result.outcome === "success" ? missionSource(ctx.content, mission)?.learns : undefined;
     // 현장에서 이미 알았으면 보고만 한다 (설계 목록 5-5)
     const knewInField = !!learns && (ctx.store.getState().beliefs[mission.assigneeId] ?? []).some((b) => b.fact === learns);
     if (learns && !knewInField) {
@@ -488,7 +610,7 @@ const reportMission = defineTool({
       ...(short ? ["받아 올 값이 모자라 일부 완수까지다."] : []),
       ...unmetLines(ctx.content.scenario, reported),
       ...(supplies && !party && result.outcome !== "failed" ? ["무리 창고에 따로 든 것은 없다 (분대를 보내지 않은 일)."] : []),
-      `상관(${giver.name})이 결과에 맞게 반응하는 장면을 서술하라.${outsideMission(state, ctx.content, ctx.content.missions[mission.templateId]?.where) ? outsideRegardFor(ctx, giver.factionId) : ""}`,
+      `상관(${giver.name})이 결과에 맞게 반응하는 장면을 서술하라.${outsideMission(state, ctx.content, missionSource(ctx.content, mission)?.where) ? outsideRegardFor(ctx, giver.factionId) : ""}`,
       // 주인공이 실제로 찾은 물건과는 따로 셈한다 (플레이 테스트 11: 약을 못 찾았는데 "구해 온 의약품"이라고 했다)
       ...(supplied.length
         ? [
@@ -645,7 +767,7 @@ function recentTemplates(state: GameState, content: Content): string[] {
   return Object.values(state.missions).filter((m) => m.assigneeId === state.playerId && m.assignedAt >= since).map((m) => m.templateId);
 }
 
-export const MISSION_TOOLS = [assignMission, reportMission, abandonMission] as const;
+export const MISSION_TOOLS = [assignMission, improviseMission, reportMission, abandonMission] as const;
 
 /** 임무를 준 사람의 무리가 맡은 사람의 무리와 달라졌는가 (주인공이 무리를 옮겼거나, 상관이 옮겼다) */
 function leftBehind(state: GameState, mission: MissionInstance): boolean {
@@ -801,7 +923,7 @@ export function describeMissionsForGm(state: GameState, ctx: Pick<ToolContext, "
         const at = causeZone ? `\n    자리: ${ctx.content.locations[causeZone]?.name ?? causeZone} (전쟁이 남긴 일)` : "";
         return `  - ${m.id}: ${maskUnknownNames(state, ctx.content, m.title)} — ${maskUnknownNames(state, ctx.content, m.briefing)}\n    해야 할 일: ${m.requirements.map((r) => requirementLabel(ctx.content.scenario, r)).join(" · ")}${at}`;
       });
-    lines.push(`오늘 받을 수 있는 임무 (상관이 장면에 있을 때 assign_mission):\n${offers.join("\n")}`);
+    lines.push(`오늘 받을 수 있는 임무 (상관이 장면에 있을 때 assign_mission. 함께 갈 사람이 정해졌으면 party. 맥락에 맞는 일이 없으면 improvise_mission):\n${offers.join("\n")}`);
   } else {
     lines.push("수행 중인 임무 없음");
   }
@@ -840,7 +962,7 @@ function routeBetween(content: ToolContext["content"], from: string, to: string)
 export function fieldLearns(ctx: ToolContext): string | null {
   const state = ctx.store.getState();
   const mission = activeMissionOf(state.missions, state.playerId);
-  const learns = mission && mission.metAt !== undefined ? ctx.content.missions[mission.templateId]?.learns : undefined;
+  const learns = mission && mission.metAt !== undefined ? missionSource(ctx.content, mission)?.learns : undefined;
   if (!learns || (state.beliefs[state.playerId] ?? []).some((b) => b.fact === learns)) return null;
   ctx.store.append({ type: "belief_added", characterId: state.playerId, belief: { id: `b_${state.nextBeliefNo}`, fact: learns, source: "seen", accuracy: "exact", learnedAt: state.time } });
   return `알게 된 것 (임무 현장에서, 조건을 다 채웠다): ${learns}. 이것을 장면에 서술하라. 보고는 상관에게 report_mission.`;

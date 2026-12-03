@@ -66,7 +66,8 @@ import { startingSkills } from "./creation.ts";
 // 136: PT50 고침 (12-381). pledges.untilZone·forHours
 // 137: 혼자 나서는 까닭 (12-385). pledges.alone, companion_pledged.alone
 // 138: 같이 움직이면 동행 (12-387). bonds.until.place·quiet·helps, companion_joined.quiet·helps. walkingWith는 더 쓰지 않는다 (이전 세이브 읽기용)
-export const SAVE_SCHEMA_VERSION = 138;
+// 139: 즉흥 임무 (12-389). missions.improv, templateId "improvised". 임무의 party(함께 나가는 사람)는 companion_joined로 남아 형태 변화 없음
+export const SAVE_SCHEMA_VERSION = 139;
 
 /** 계획 목표가 바뀌면 그 목표에 쌓인 공(credits)을 비운다: 다른 목표의 "덕분에"로 옮겨 붙지 않게 (PT37 약탈조원) */
 function retarget(clock: { target: string; credits?: unknown }, target: string): void {

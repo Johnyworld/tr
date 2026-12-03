@@ -1,6 +1,6 @@
 import { josa } from "../text.ts";
 import type { Content } from "../content/schemas.ts";
-import type { MissionInstance } from "../game/missions.ts";
+import { missionSource, type MissionInstance } from "../game/missions.ts";
 import { autoEquip, equippedItem } from "./gear.ts";
 import { lastFreedAt, playerHeld } from "../rules/held.ts";
 import type { ToolContext, ToolDisplayEvent } from "./toolkit.ts";
@@ -19,7 +19,7 @@ const nameOf = (content: Content, id: string) => content.items[id]?.name ?? id;
 export function issueArmory(ctx: ToolContext, mission: MissionInstance): string | null {
   const { store, content } = ctx;
   const state = store.getState();
-  const template = content.missions[mission.templateId];
+  const template = missionSource(content, mission);
   const me = state.characters[state.playerId];
   if (!template?.armed || !me) return null;
   const faction = content.factions[me.factionId];

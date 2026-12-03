@@ -65,9 +65,26 @@ export const missionInstanceSchema = z.strictObject({
   /** 들키지 않기가 조건인 일 (템플릿의 unseen 사본)과, 들켰는지 */
   unseen: z.boolean().optional(),
   spotted: z.boolean().optional(),
+  /** 즉흥 임무 (12-389): 틀이 없으니 장소·창고 몫·무장을 여기에 둔다. templateId는 IMPROVISED_MISSION */
+  improv: z
+    .strictObject({
+      where: z.union([z.string(), z.array(z.string())]).optional(),
+      supplies: z.record(z.string(), z.number().int().min(1)).optional(),
+      armed: z.boolean().optional(),
+      learns: z.string().optional(),
+    })
+    .optional(),
   status: z.enum(MISSION_STATUSES),
 });
 export type MissionInstance = z.infer<typeof missionInstanceSchema>;
+
+/** 즉흥 임무의 templateId (12-389) */
+export const IMPROVISED_MISSION = "improvised";
+
+/** 임무의 틀: 콘텐츠의 템플릿, 즉흥 임무면 그때 정한 것 (장소·창고 몫·무장·알게 되는 것) */
+export function missionSource(content: { missions: Record<string, { where?: string | readonly string[]; supplies?: Partial<Record<string, number>>; armed?: boolean; learns?: string } | undefined> }, m: Pick<MissionInstance, "templateId" | "improv">): { where?: string | readonly string[]; supplies?: Partial<Record<string, number>>; armed?: boolean; learns?: string } | undefined {
+  return content.missions[m.templateId] ?? m.improv;
+}
 
 /** 임무의 판정 조건은 이만큼 실패하면 닫힌다 (C2: 5분마다 다시 굴려 채웠다) */
 export const MISSION_CHECK_TRIES = 3;

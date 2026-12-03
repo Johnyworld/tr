@@ -259,6 +259,105 @@ export function assignSquad(ctx: ToolContext, missionId: string): { joined: stri
   return { joined, missing };
 }
 
+/** 임무에 함께 나가는 사람 (12-389 사용자 결정): GM이 정한 party·squad·alone·leads */
+export type MissionPartyInput = { party: readonly string[]; squad: readonly string[] | "all" | null; alone: string | null; leads: string | null };
+
+/** 이미 곁에서 함께 다니는 같은 무리 사람 가운데 아직 임무에 묶이지 않은 사람 (먼저 pair_up으로 붙은 분대장 등) */
+function looseMates(state: GameState): string[] {
+  const me = state.characters[state.playerId];
+  return state.companions.filter((id) => {
+    const b = state.bonds?.[id];
+    return !!b && !b.apart && !b.missionId && (b.kind === "buddy" || b.kind === "squad") && state.characters[id]?.factionId === me?.factionId;
+  });
+}
+
+/**
+ * 임무에 함께 나가는 사람을 검사한다 (붙이지 않는다). 임무를 주는 사람보다 계급이 낮은 사람이나 주는 사람 자신만 보낸다 (사용자 결정).
+ * 분대장을 넣으면 squad(목록·"all")나 alone을 꼭 정한다. 돌려주는 값: 문제 문장 또는 붙일 사람과 빠진 사람
+ */
+export function missionPartyPlan(ctx: ToolContext, giverId: string, input: MissionPartyInput): string | { ids: string[]; leader: string | null; missing: { id: string; why: string }[] } {
+  const { store, content } = ctx;
+  const state = store.getState();
+  const me = state.characters[state.playerId];
+  const giverRank = rankLevel(state, content, giverId);
+  const giverName = playerCalls(state, content, giverId);
+  const party = [...new Set(input.party)];
+  if (party.length > 4) return "party는 4명까지다 (분대를 통째로 보내려면 분대장 하나와 squad: \"all\").";
+  const loose = new Set(looseMates(state));
+  for (const id of party) {
+    const c = state.characters[id];
+    const name = playerCalls(state, content, id);
+    if (id === state.playerId) return "party에 주인공은 넣지 않는다.";
+    if (!c || c.dead) return `알 수 없는 사람이다: ${id}`;
+    if (c.factionId !== me?.factionId) return `${name}: 같은 무리 사람만 임무에 보낸다.`;
+    if (id !== giverId && rankLevel(state, content, id) >= giverRank) return `${josa(name, "은/는")} ${giverName}보다 계급이 높거나 같아 보낼 수 없다. 그 사람이 직접 임무를 주거나, 더 높은 사람이 준다 (주는 사람 자신은 party에 넣을 수 있다).`;
+    if (loose.has(id)) continue;
+    if (!state.scene.present.includes(id) && !inZone(state, content, id)) return `${name}: 이 구역에 없다.`;
+    const bad = joinProblem(state, content, id);
+    if (bad) return bad;
+  }
+  // 분대를 거느린 사람 (분대원이 이 구역에 있는 분대장)
+  const heads = party.filter((id) => squadUnder(ctx, id).length > 0 || Object.values(content.roles).some((r) => r.commander === id && (r.squad_mates ?? []).length));
+  const withUnits = heads.filter((id) => squadUnder(ctx, id).length > 0);
+  if (input.squad && (Array.isArray(input.squad) ? input.squad.length : true) && heads.length !== 1) return heads.length ? "분대를 거느린 사람이 party에 둘 이상이다. squad는 분대장 하나에만 쓴다 (다른 분대는 따로 임무를 준다)." : "squad는 party에 분대장이 있을 때만 쓴다.";
+  if (withUnits.length > 1) return "분대를 거느린 사람이 party에 둘 이상이다. 분대장은 하나만 넣는다.";
+  const head = heads[0] ?? null;
+  let along: string[] = [];
+  const missing: { id: string; why: string }[] = [];
+  if (head && input.squad === "all") {
+    along = squadUnder(ctx, head).filter((id) => !party.includes(id));
+    const mates = new Set(Object.values(content.roles).filter((r) => r.commander === head).flatMap((r) => r.squad_mates ?? []));
+    for (const id of [...mates].sort()) {
+      if (id === state.playerId || along.includes(id) || party.includes(id)) continue;
+      const c = state.characters[id];
+      if (!c || c.dead) continue;
+      const why = joinProblem(state, content, id) ?? (state.scene.present.includes(id) || inZone(state, content, id) ? null : "이 구역에 없다");
+      if (why) missing.push({ id, why: why.replace(/^[^:]*:\s*/, "").replace(/\.$/, "") });
+    }
+  } else if (head && Array.isArray(input.squad) && input.squad.length) {
+    const bad = squadAlongProblem(ctx, head, input.squad);
+    if (bad) return bad;
+    along = input.squad.filter((id) => !party.includes(id));
+  } else if (withUnits.length && !input.alone?.trim()) {
+    const h = withUnits[0]!;
+    const under = squadUnder(ctx, h);
+    return `${josa(playerCalls(state, content, h), "은/는")} 분대장이다. 이 구역에 있는 그 사람의 분대원: ${under.map((id) => `${playerCalls(state, content, id)}(${id})`).join(", ")}. 분대를 통째로 보내면 squad: "all", 몇 명만이면 squad에 1~3명, 분대장만 보내면 alone에 까닭 한 줄 (시간은 흐르지 않았다).`;
+  }
+  const ids = [...party, ...along];
+  // leads: 계급이 같을 때만 (pair_up과 같다)
+  if (input.leads) {
+    const top = [...ids].sort((a, b) => rankLevel(state, content, b) - rankLevel(state, content, a))[0];
+    const bad = top ? leadsProblem(state, content, top, input.leads) : "leads는 함께 나가는 사람이 있을 때만 쓴다.";
+    if (bad) return bad;
+    return { ids, leader: input.leads === "player" ? state.playerId : top!, missing };
+  }
+  return { ids, leader: null, missing };
+}
+
+/** 임무에 함께 나가는 사람을 붙인다 (missionPartyPlan을 지난 뒤). 이미 곁에 있던 같은 무리 사람도 이 임무에 묶는다. 돌려주는 글 (없으면 "") */
+export function joinMissionParty(ctx: ToolContext, missionId: string, plan: { ids: string[]; leader: string | null; missing: { id: string; why: string }[] }, alone: string | null, leads: string | null): string {
+  const { store, content } = ctx;
+  const ids = [...new Set([...looseMates(store.getState()), ...plan.ids])];
+  if (!ids.length) return "";
+  const kind = ids.length > 1 ? "squad" : "buddy";
+  for (const id of ids) store.append({ type: "companion_joined", characterId: id, kind, missionId });
+  if (leads) store.append({ type: "lead_set", by: plan.leader!, why: leads === "player" ? "주인공이 앞장서기로 했다" : leads });
+  const after = store.getState();
+  const calls = (id: string) => playerCalls(after, content, id);
+  const lead = leaderOf(after, content);
+  const names = ids.map(calls);
+  return [
+    `\n함께 나가는 사람: ${names.join(", ")}${josa(names.at(-1)!, "이/가").slice(names.at(-1)!.length)} 이 임무 동안 함께 다닌다 (동행). ${lead.id !== after.playerId ? `${josa(calls(lead.id), "이/가")} 이끈다 (${lead.why}): 갈 곳과 길은 그 사람이 정한다 (상태의 '이끄는 사람').` : "주인공이 이끈다: 갈 곳은 플레이어가 정한다."} 임무가 끝나면 자기 자리로 돌아간다.`,
+    plan.missing.length ? ` 빠진 사람: ${plan.missing.map((m) => `${calls(m.id)}(${m.why})`).join(", ")}.` : "",
+    alone?.trim() ? `\n분대원은 데려오지 않는다 (${alone.trim()}). 이 까닭을 장면에서 한마디로 말하거나 보이게 서술한다 (말없이 넘기지 않는다).` : "",
+  ].join("");
+}
+
+/** 먼저 pair_up으로 붙은 같은 무리 동행이 있는지 (있으면 임무의 무작위 짝·분대를 붙이지 않는다) */
+export function hasLooseMates(state: GameState): boolean {
+  return looseMates(state).length > 0;
+}
+
 /**
  * 임무 없이 거점을 나설 때 (2인 1조, 12-351): 규율에 짝 규칙이 있는 무리의 사람이면 짝을 붙일지 묻게 하거나, 여유 인원이 없다고 알린다.
  * 나서는 행동의 결과 끝에 붙는 안내 줄 (없으면 null). 거점을 나설 때마다 한 번 (거점 안에서 거점 밖으로 옮겼을 때만)

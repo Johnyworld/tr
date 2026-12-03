@@ -663,7 +663,7 @@ function enterIfHere(ctx: ToolContext, ids: readonly string[]): string[] {
 }
 
 /** 이야기가 열린 채로 다른 일을 마무리하는 tool을 쓰면 알린다 (플레이 테스트 11, 막지는 않는다) */
-const STORY_SIDE_TOOLS = new Set(["report_mission", "assign_mission", "abandon_mission", "barter", "learn_skill", "squad_order"]);
+const STORY_SIDE_TOOLS = new Set(["report_mission", "assign_mission", "improvise_mission", "abandon_mission", "barter", "learn_skill", "squad_order"]);
 function storyStillOpen(before: GameState, name: string, ctx: ToolContext): string | null {
   const active = ctx.store.getState().activeStorylet;
   if (!STORY_SIDE_TOOLS.has(name) || !active || before.activeStorylet?.id !== active.id) return null;

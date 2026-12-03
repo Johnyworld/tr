@@ -74,7 +74,7 @@ export function autoplay(world: GameWorld, content: Content, rng: Rng, turns: nu
     const fight = world.content.scenario.moves.find((m) => m.id === "fight") ?? world.content.scenario.moves[0]!;
     const down = () => {
       const me = world.state().characters[world.state().playerId];
-      return !me || me.dead || isIncapacitated(world.content, me);
+      return !me || me.dead || !!incapacitatingSymptom(world.content.scenario, me); // 정신을 잃었을 때만 못 맞선다. 중상은 싸운다 (12-399)
     };
     for (let i = 0; i < 3 && threatInScene(world.state(), world.content).length && !down(); i++) {
       world.executeTool("take_action", { intent: "곁의 감염체에 맞선다", target: threatInScene(world.state(), world.content)[0], check: { move: fight.id, stat: fight.stats[0], difficulty: "normal", harm_on_failure: "light", harm_cause: "맞붙었다", harm_kind: "other", infected_source: true, target_harm: "light", distance: "close" }, activity: null, deed: null, narration_summary: null, for_mission: false });
@@ -123,7 +123,7 @@ export function autoplay(world: GameWorld, content: Content, rng: Rng, turns: nu
       let last: ReturnType<typeof world.executeTool> = out;
       const down = () => {
         const me = world.state().characters[world.state().playerId];
-        return !me || me.dead || isIncapacitated(world.content, me);
+        return !me || me.dead || !!incapacitatingSymptom(world.content.scenario, me); // 정신을 잃었을 때만 못 맞선다. 중상은 싸운다 (12-399)
       };
       for (let i = 0; i < 3 && threats().length && !down(); i++) {
         last = world.executeTool(name, { intent: "곁의 위협에 맞선다", target: threats()[0], check: { move: fight.id, stat: fight.stats[0], difficulty: "normal", harm_on_failure: "light", harm_cause: "맞붙었다", harm_kind: "other", infected_source: true, target_harm: "light", distance: "close" }, activity: null, deed: null, narration_summary: null, for_mission: false });
@@ -134,7 +134,9 @@ export function autoplay(world: GameWorld, content: Content, rng: Rng, turns: nu
       // 맞서다 쓰러졌거나 죽었으면 하려던 일은 접는다
       if (down()) return last;
       // 다시 할 때는 처음부터 (길로 나가기 같은 앞의 재시도를 다시 거친다, 12-398: 떠나기가 감염체에 먼저 막혀 길 찾기를 건너뛰었다)
-      out = depth > 0 || threatInScene(world.state(), world.content).length ? world.executeTool(name, input) : tool(name, input, depth + 1);
+      // 맞서는 사이 전투가 붙었으면 활동은 빼고 한 라운드로 (전투 중에는 기다림 같은 활동을 못 한다)
+      const again = world.state().battle && (input as { activity?: unknown }).activity ? { ...(input as object), activity: null } : input;
+      out = depth > 0 || threatInScene(world.state(), world.content).length ? world.executeTool(name, again) : tool(name, again, depth + 1);
       // 맞서는 사이 새 이야기가 열렸으면 모른 척하고 다시 한다
       if (!out.ok && out.error.includes("ignore_story")) out = world.executeTool(name, { ...(input as object), ignore_story: true });
     }
@@ -187,7 +189,8 @@ export function autoplay(world: GameWorld, content: Content, rng: Rng, turns: nu
     const me = s.characters[s.playerId]!;
     // 의식불명이면 시간만 흐른다 (증상이든 부상이든: 12-269에서 RNG 순서가 바뀌자 부상으로 쓰러진 경우가 드러났다)
     if (incapacitatingSymptom(content.scenario, me) || isIncapacitated(content, me)) {
-      const r = world.executeTool("take_action", { intent: "의식이 없다", check: null, activity: s.battle ? null : { kind: "wait", until: null }, deed: null, target: null, narration_summary: null, for_mission: false, ignore_story: true });
+      // 중상이면 곁의 감염체에 먼저 맞선다 (tool의 위협 처리, 12-399: 중상은 위협 앞에서 기다리지 못한다)
+      const r = tool("take_action", { intent: "의식이 없다", check: null, activity: s.battle ? null : { kind: "wait", until: null }, deed: null, target: null, narration_summary: null, for_mission: false, ignore_story: true });
       if (!r.ok) stats.errors.push(`의식불명 중 기다리기: ${r.error}`);
       continue;
     }

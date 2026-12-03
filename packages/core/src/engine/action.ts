@@ -652,18 +652,20 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     return { ok: false, error: `이야기 "${openTitle}"${josa(openTitle, "이/가").slice(openTitle.length)} 열려 있다. 먼저 장면으로 연출하고 플레이어의 선택을 받는다: resolve_storylet으로 고르거나, 플레이어가 두고 다른 일(자리 옮기기 포함)을 하기로 했으면 ignore_story: true를 함께 넣는다 (시간은 흐르지 않았다).` };
   }
   // 위협 앞에서는 오래 걸리는 일을 하지 않는다 (공통 규칙 4, 플레이 테스트 13: 감염체가 곁에 남은 채 두 시간을 뒤졌다)
-  // 스스로 못 움직이면 (쓰러져 있으면) 시간만 흐른다: 막지 않는다
-  if (!input.move_to && !!input.activity && LONG_IN_THREAT.includes(input.activity.kind) && !isIncapacitated(content, player) && !incapacitatingSymptom(scenario, player) && situationOf(start, content) === "threatened") {
+  // 스스로 못 움직이면 (정신을 잃고 쓰러져 있으면) 시간만 흐른다: 막지 않는다. 중상은 막는다 (PT60 a·b)
+  if (!input.move_to && !!input.activity && LONG_IN_THREAT.includes(input.activity.kind) && !player.dead && !incapacitatingSymptom(scenario, player) && situationOf(start, content) === "threatened") {
     const near = threatInScene(start, content).map((id) => `${playerCalls(start, content, id)}(${id})`).join(", ");
     return { ok: false, error: `곁에 위협이 있다: ${near}. 오래 걸리는 일(${input.activity.kind})을 하기 전에 먼저 맞서거나(target) 피한다(move_to + 판정) (시간은 흐르지 않았다).` };
   }
   // 곁의 감염체는 기다려 주지 않는다 (12-398, PT50 a: 감염체가 곁에 있는데 지혈을 30분씩 두 번 했다).
   // 감염체를 상대로 하지 않는 손일(치료·만들기·물 긷기 등)과 판정 없이 떠나기(구역·장소)는 막는다. 그 감염체를 opponent·target으로 건 판정 안에서는 할 수 있다 (실패하면 물린다)
-  const nearInfected = !isIncapacitated(content, player) && !incapacitatingSymptom(scenario, player) && !heldOf(player) && !start.battle ? threatInScene(start, content) : [];
+  // 쓰러져 정신을 잃었을 때만 풀어 준다. 중상(무력화 문턱)은 걷고 싸우므로 막는다 (PT60 a·b: 중상이 되자 곁의 감염체 옆에서 지혈·떠나기가 모두 통과했다)
+  const nearInfected = !player.dead && !incapacitatingSymptom(scenario, player) && !heldOf(player) && !start.battle ? threatInScene(start, content) : [];
   if (nearInfected.length) {
     const facing = !!input.check && nearInfected.some((id) => id === input.check!.opponent || id === input.target);
     const near = nearInfected.map((id) => `${playerCalls(start, content, id)}(${id})`).join(", ");
-    const handsBusy = !input.move_to && (!!input.treatment || !!input.craft || !!input.build || !!input.forage || input.trap === "set" || !!input.bury || input.change_clothes || !!input.lesson || !!input.train || input.refill || !!input.prepare || input.broadcast);
+    // 시간을 쓰는 활동 가운데 치료·식사도, 물건 쓰기(불 피우기·먹기)와 마시기도 손일이다 (PT60 b·c)
+    const handsBusy = !input.move_to && ((!!input.activity && ["treat", "eat"].includes(input.activity.kind)) || !!input.use_item || input.drink || !!input.treatment || !!input.craft || !!input.build || !!input.forage || input.trap === "set" || !!input.bury || input.change_clothes || !!input.lesson || !!input.train || input.refill || !!input.prepare || input.broadcast);
     if (handsBusy && !facing) return { ok: false, error: `곁에 감염체가 덤벼든다: ${near}. 그 사이에 손을 쓰는 일은 하지 못한다. 먼저 맞서거나(target), 물러나거나(move_to + 판정), 그 감염체를 check.opponent로 넣고 몸의 위험을 건 판정 안에서 한다 (실패하면 물린다. 시간은 흐르지 않았다).` };
     if ((input.move_to || input.place_to) && !input.check) return { ok: false, error: `곁에 감염체가 있다: ${near}. 그냥 걸어 나갈 수 없다: 달아나려면 ${input.move_to ? "move_to" : "place_to"}와 함께 check(달아나기·숨기 판정, opponent에 감염체, 몸의 위험)를 건다. 빗나가면 쫓아온다 (시간은 흐르지 않았다).` };
   }

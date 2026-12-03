@@ -83,6 +83,28 @@ describe("곁의 감염체는 기다려 주지 않는다", () => {
     expect(!out.ok && out.error).toContain("그냥 걸어 나갈 수 없다");
   });
 
+  it("중상이어도 막는다: 걷고 싸우는 몸이다 (PT60 a·b)", () => {
+    const w = make(0.99);
+    stepToRoad(w, "bus_depot");
+    expect(w.executeTool("spawn_extra", { template: "infected_hungry", label: "굶주린 감염체", gender: null, age: null }).ok).toBe(true);
+    expect(w.runCheat("~set harm serious").ok).toBe(true);
+    const leave = act(w, { intent: "떠난다", move_to: "bus_depot" });
+    expect(!leave.ok && leave.error).toContain("그냥 걸어 나갈 수 없다");
+    const rest = act(w, { intent: "쉰다", activity: { kind: "rest", until: null } });
+    expect(!rest.ok && rest.error).toContain("곁에 위협이 있다");
+  });
+
+  it("치료 활동·마시기·물건 쓰기도 손일이다 (PT60 b·c)", () => {
+    const { w } = withInfected();
+    const treat = act(w, { intent: "몸을 돌본다", activity: { kind: "treat", until: null } });
+    expect(!treat.ok && treat.error).toContain("곁에 감염체가 덤벼든다");
+    const drink = act(w, { intent: "물을 마신다", drink: true });
+    expect(!drink.ok && drink.error).toContain("곁에 감염체가 덤벼든다");
+    expect(w.runCheat("~give firewood 1").ok).toBe(true);
+    const fire = act(w, { intent: "불을 피운다", use_item: "firewood" });
+    expect(!fire.ok && fire.error).toContain("곁에 감염체가 덤벼든다");
+  });
+
   it("그 감염체를 상대로 위험을 건 판정 안에서는 손을 쓸 수 있다", () => {
     const { w, id } = withInfected();
     expect(w.runCheat("~set harm light").ok).toBe(true);

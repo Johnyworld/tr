@@ -481,6 +481,24 @@ function squadMatesOf(content: ToolContext["content"], leader: string): string[]
   return [...new Set(Object.values(content.roles).filter((r) => r.commander === leader).flatMap((r) => r.squad_mates ?? []))].sort();
 }
 
+/**
+ * 분대장 인물 카드의 분대원 줄 (PT55 b·d·f·h, PT54 b·f, PT53 a: 누가 분대원인지 몰라 "all"로 넘기거나 다른 분대 사람을 넣었다).
+ * 우리 무리 분대장일 때만. 지금 함께 나설 수 있는지와 어디 있는지를 붙인다
+ */
+export function squadRosterLines(state: GameState, content: ToolContext["content"], leader: string): string[] {
+  const me = state.characters[state.playerId];
+  if (!me?.factionId || state.characters[leader]?.factionId !== me.factionId) return [];
+  const mates = squadMatesOf(content, leader).filter((id) => id !== state.playerId && !!state.characters[id] && !state.characters[id]!.dead);
+  if (!mates.length) return [];
+  const where = (id: string) => {
+    const bad = joinProblem(state, content, id);
+    if (bad) return bad.replace(/^[^:]*:\s*/, "").replace(/\.$/, "");
+    if (state.scene.present.includes(id)) return "장면";
+    return inZone(state, content, id) ? "이 구역" : "이 구역에 없다";
+  };
+  return [`이 인물의 분대원 (함께 나설 때 squad에 넣을 수 있는 사람은 이 가운데 이 구역에 있고 나설 수 있는 사람뿐): ${mates.map((id) => `${playerCalls(state, content, id)}(${id}, ${where(id)})`).join(", ")}`];
+}
+
 function squadUnder(ctx: ToolContext, leader: string): string[] {
   const { store, content } = ctx;
   const state = store.getState();

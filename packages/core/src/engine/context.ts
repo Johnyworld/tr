@@ -82,7 +82,7 @@ import { alertablePartiesLines, seenPartiesLines } from "./partySight.ts";
 import { maskUnknownIds } from "../rules/knowledge.ts";
 import { currentPlace, depthAt, directionTo, doorLabel, homeHidden, knowsPlace, knowsWhoIsAt, knowsZone, peopleAt, placesIn, sharesPlace, unknownDoors } from "../rules/place.ts";
 import { inZone, nearby, npcOuterZones, npcPlaceGuide, outerZonesForCard, whereIs } from "../rules/place.ts";
-import { leadLines } from "./companionTools.ts";
+import { leadLines, squadRosterLines } from "./companionTools.ts";
 import { npcLeader } from "../rules/company.ts";
 import { beliefText, deedText, matureCard, MENACE_COVER, shownOccupationTitle, toneDownLine } from "../rules/lens.ts";
 
@@ -424,6 +424,7 @@ function describeNpcCard(
     `행동 규칙:\n${npc.rules.map((r) => `  - ${m(r)}`).join("\n") || "  - 없음"}`,
     `이 인물이 아는 것 (물으면 말해 줄 수 있다):\n${knows.join("\n") || "  - 특별히 없음"}`,
     ...placeGuideLines(state, content, npc.id),
+    ...squadRosterLines(state, content, npc.id),
     ...(keeps.length ? [`이 인물이 알지만 지키는 것 (먼저 말하지 않고, 물어도 둘러댄다. 행동 규칙을 어길 만큼 몰리거나 깊이 믿을 때만 입을 연다. 판정·이야기 없이 털어놓지 않는다):\n${keeps.join("\n")}`] : []),
     ...rumorLines(state, content, npc.id),
     ...(knownDeeds.length > 0

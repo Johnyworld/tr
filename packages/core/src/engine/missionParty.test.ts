@@ -8,6 +8,7 @@ import { WorldManager } from "../world/manager.ts";
 import { leaderOf } from "../rules/company.ts";
 import { activeMissionOf, IMPROVISED_MISSION } from "../game/missions.ts";
 import { currentPlace } from "../rules/place.ts";
+import { describePlayerState } from "./context.ts";
 
 /** 12-389 함께 나가는 사람과 즉흥 임무 (되돌린 유소진 판: 짝 임무에 무작위 짝 허세린이 붙고, 분대장은 따로 길잡이로 붙었다) */
 const content = loadRealContent();
@@ -149,5 +150,13 @@ describe("임무에 함께 나가는 사람 (12-389)", () => {
     const next = currentPlace(w.state(), content)!.near[0]!;
     const r = w.executeTool("take_action", { intent: "옮긴다", check: null, activity: null, deed: null, target: null, narration_summary: null, for_mission: true, place_to: next });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
+  });
+
+  it("장면의 분대장 카드에 분대원과 지금 나설 수 있는지가 나온다 (PT55)", () => {
+    const w = world();
+    enter(w, TAEHO);
+    const line = describePlayerState(w.state(), content).split("\n").find((l) => l.includes("이 인물의 분대원"));
+    expect(line).toBeDefined();
+    for (const id of MATES) expect(line).toContain(id);
   });
 });

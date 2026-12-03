@@ -526,7 +526,8 @@ function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved
     mates.length ? `동행도 함께 왔다: ${calls(mates)}.` : "",
     along.some((id) => !bound.includes(id) && !s0.companions.includes(id)) ? `함께 왔다: ${calls(along.filter((id) => !bound.includes(id) && !s0.companions.includes(id)))}.` : "",
     bound.length ? `${calls(bound)}도 그곳으로 가던 참이라 같이 왔다.` : "",
-    left.length ? `원래 자리에 남았다: ${calls(left)} (함께 데려가려면 pair_up으로 동행을 붙인다. 업어 가는 사람·포로만 with).` : "",
+    // 약속해 둔 사람은 아래 약속 줄로만 (PT58 h·i: pair_up 안내가 먼저 나와 합류 실패처럼 읽혔다)
+    left.some((id) => !s0.pledges?.[id]) ? `원래 자리에 남았다: ${calls(left.filter((id) => !s0.pledges?.[id]))} (함께 데려가려면 pair_up으로 동행을 붙인다. 업어 가는 사람·포로만 with).` : "",
     // 약속해 둔 동행은 약속이 남아 있다 (PT57 h·i: 원래 자리에 남았다만 나와 약속이 살아 있는지 헷갈렸다)
     left.some((id) => s0.pledges?.[id]) ? `약속해 둔 동행: ${calls(left.filter((id) => s0.pledges?.[id]))}의 약속은 그대로다. 약속한 때가 지나 거점의 담 밖이나 다른 구역으로 나서면 따라나선다 (pair_up을 다시 부르지 않는다).` : "",
     // 막 들어선 자리에 둔 물건은 그 자리에 남는다 (돌아갈 수 있게 알린다)

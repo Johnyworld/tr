@@ -181,5 +181,6 @@ describe("임무에 함께 나가는 사람 (12-389)", () => {
     const r = w.executeTool("take_action", { intent: "옮긴다", check: null, activity: null, deed: null, target: null, narration_summary: null, for_mission: false, place_to: next });
     expect(r.ok, r.ok ? "" : r.error).toBe(true);
     expect(text(r)).toContain("약속은 그대로다");
+    expect(text(r)).not.toMatch(/원래 자리에 남았다: [^\n]*강태호/);
   });
 });

@@ -315,9 +315,11 @@ export function missionPartyPlan(ctx: ToolContext, giverId: string, input: Missi
       if (why) missing.push({ id, why: why.replace(/^[^:]*:\s*/, "").replace(/\.$/, "") });
     }
   } else if (head && Array.isArray(input.squad) && input.squad.length) {
-    const bad = squadAlongProblem(ctx, head, input.squad);
+    // 먼저 pair_up으로 붙은 사람은 어차피 이 임무에 묶인다: 다시 적어도 받는다 (PT59 g, PT54 g: "이미 함께 다닌다"로 거절됐다)
+    const fresh = input.squad.filter((id) => !loose.has(id));
+    const bad = squadAlongProblem(ctx, head, fresh);
     if (bad) return bad;
-    along = input.squad.filter((id) => !party.includes(id));
+    along = fresh.filter((id) => !party.includes(id));
   } else if (withUnits.length && !input.alone?.trim()) {
     const h = withUnits[0]!;
     const under = squadUnder(ctx, h);

@@ -183,4 +183,14 @@ describe("임무에 함께 나가는 사람 (12-389)", () => {
     expect(text(r)).toContain("약속은 그대로다");
     expect(text(r)).not.toMatch(/원래 자리에 남았다: [^\n]*강태호/);
   });
+
+  it("먼저 pair_up으로 붙인 분대원을 임무의 squad에 다시 적어도 받는다 (PT59 g)", () => {
+    const w = world();
+    enter(w, TAEHO, ...MATES);
+    expect(w.executeTool("pair_up", { target: TAEHO, accept: true, why: "수색", squad: [MATES[0]!] }).ok).toBe(true);
+    const r = w.executeTool("improvise_mission", improv({ party: [TAEHO], squad: [MATES[0]!] }));
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    const m = activeMissionOf(w.state().missions, w.state().playerId)!;
+    expect(w.state().companions.filter((id) => w.state().bonds[id]?.missionId === m.id)).toEqual(expect.arrayContaining([TAEHO, MATES[0]!]));
+  });
 });

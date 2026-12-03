@@ -639,7 +639,7 @@ const pairUp = defineTool({
       store.append({ type: "companion_pledged", characterId: input.target, at, why, squad: [...squad], leads, untilZone: until.untilZone, forHours: until.forHours, alone: input.alone?.trim() || null });
       return {
         ok: true,
-        resultText: `${josa(name, "은/는")} ${formatTime(at)}에 함께 나서기로 했다 (${why}). 그때가 되면 상태에 '약속해 둔 동행'으로 알리고, 그 사람이 있는 거점에서 다른 구역으로 나서면(move_to) 저절로 따라나선다. 하루가 넘도록 나서지 않으면 흐지부지된다 (벌점 없음).`,
+        resultText: `${josa(name, "은/는")} ${formatTime(at)}에 함께 나서기로 했다 (${why}${squad.length ? `, 데려올 사람 ${squad.map((m) => playerCalls(state, content, m)).join("·")}` : ""}). 그때가 되면 상태에 '약속해 둔 동행'으로 알리고, 그 사람이 있는 거점의 담 밖으로 나서거나 다른 구역으로 나서면 저절로 따라나선다. 하루가 넘도록 나서지 않으면 흐지부지된다 (벌점 없음).`,
         display: { type: "presence", npcName: `${name} · 약속`, action: "enter" },
         silent: true,
       };
@@ -681,7 +681,10 @@ const leadTool = defineTool({
 export function pledgeJoinLines(ctx: ToolContext, before: GameState): string | null {
   const { store, content } = ctx;
   const now = store.getState();
-  if (!before.playerZone || now.playerZone === before.playerZone || !atOwnBase(before, content, before.playerZone)) return null;
+  // 거점에서 다른 구역으로 나서거나, 거점의 담 밖으로 나설 때 (PT56 f·h, PT53 f, PT52 f: 담 밖 길로 나서자 따라붙지 않아 pair_up을 다시 불렀다)
+  const leftZone = !!before.playerZone && now.playerZone !== before.playerZone && atOwnBase(before, content, before.playerZone);
+  const leftWall = insideOwnBase(before, content) && !insideOwnBase(now, content);
+  if (!leftZone && !leftWall) return null;
   const lines: string[] = [];
   for (const [id, p] of Object.entries(now.pledges ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
     const s = store.getState();
@@ -750,7 +753,7 @@ export function leadLines(state: GameState, content: ToolContext["content"]): st
       lines.push(`약속해 둔 동행: ${josa(name, "은/는")} 약속한 때가 지났는데 나타나지 않는다 (까닭은 주인공이 알 수 없다. 지어내지 않는다)`);
     } else if (inZone(state, content, id)) {
       const untilArg = p.untilZone ? `, until_zone: "${p.untilZone}"` : p.forHours ? `, for_hours: ${p.forHours}` : "";
-      lines.push(`약속해 둔 동행: 약속한 때가 됐다. ${josa(name, "이/가")} 함께 나서기로 했다 (${p.why}${along}). 장면에 들여(npc_presence) 합류하는 장면을 열고 pair_up {target: "${id}", accept: true${untilArg}}로 붙인다 (약속한 why·데려올 사람은 그대로 이어진다). 거점에서 다른 구역으로 나서면(move_to) 저절로 따라나선다 (담 밖 길까지 걸어 나가는 것만으로는 아니다)`);
+      lines.push(`약속해 둔 동행: 약속한 때가 됐다. ${josa(name, "이/가")} 함께 나서기로 했다 (${p.why}${along}). 거점의 담 밖으로 나서거나 다른 구역으로 나서면 저절로 따라나선다 (pair_up을 다시 부르지 않는다). 나서기 전에 붙이려면 pair_up {target: "${id}", accept: true${untilArg}} (약속한 why·데려올 사람은 그대로 이어진다)`);
     } else {
       lines.push(`약속해 둔 동행: 약속한 때가 됐지만 ${josa(name, "은/는")} 이 구역에 없다. 그 사람이 있는 곳에서 만나야 함께 나선다`);
     }

@@ -158,5 +158,8 @@ describe("임무에 함께 나가는 사람 (12-389)", () => {
     const line = describePlayerState(w.state(), content).split("\n").find((l) => l.includes("이 인물의 분대원"));
     expect(line).toBeDefined();
     for (const id of MATES) expect(line).toContain(id);
+    // 아는 바깥 구역이 두 칸 이상이면 첫 이웃을 붙인다 (PT56 c·i: 반대쪽으로 먼저 갔다)
+    const outer = describePlayerState(w.state(), content).split("\n").find((l) => l.includes("이 인물이 아는 바깥 구역"));
+    expect(outer).toMatch(/\d칸, [^,)]+ 지나/);
   });
 });

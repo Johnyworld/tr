@@ -333,6 +333,24 @@ describe("무리 동행이면 채비 (12-383)", () => {
     expect(text(out)).toContain("채비로");
   });
 
+  it("약속해 둔 동행은 거점의 담 밖으로 나서는 장소 이동에서도 따라붙는다 (PT56 f·h)", () => {
+    const w = world();
+    const zone = w.state().playerZone!;
+    const places = placesIn(w.state(), content, zone);
+    const gate = places.find((p) => p.gate && p.near.some((n) => depthAt(w.state(), content, n, zone) === 0))!;
+    const outside = gate.near.find((n) => depthAt(w.state(), content, n, zone) === 0)!;
+    w.ctx().store.append({ type: "place_moved", from: currentPlace(w.state(), content)?.id ?? null, to: gate.id });
+    const { r } = withLeader(w, { in_hours: 1 });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    wait(w, 70);
+    expect(w.state().companions).not.toContain(LEADER);
+    const out = w.executeTool("take_action", act({ place_to: outside }));
+    expect(out.ok, out.ok ? "" : out.error).toBe(true);
+    expect(w.state().playerZone).toBe(zone);
+    expect(w.state().companions).toContain(LEADER);
+    expect(text(out)).toContain("약속해 둔 동행");
+  });
+
   it("혼자 나서면 채비가 없다", () => {
     const w = world();
     expect(text(leave(w))).not.toContain("채비로");

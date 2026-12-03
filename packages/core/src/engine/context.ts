@@ -465,7 +465,7 @@ function placeGuideLines(state: GameState, content: Content, id: string): string
   const occ = content.scenario.occupations.find((o) => o.id === state.characters[id]?.occupation?.id);
   if ((occ?.knows_range || Object.keys(occ?.knows_range_by_rank ?? {}).length) && npcLeader(state, content) !== id) {
     const outer = outerZonesForCard(npcOuterZones(state, content, id), 12);
-    if (outer.length) lines.push(`이 인물이 아는 바깥 구역 (물으면 길과 무엇이 있는지 일러 줄 수 있다. 이 밖은 짐작으로만): ${outer.map((o) => `${content.locations[o.zone]?.name ?? o.zone}(${o.hops === 1 ? "이웃" : `${o.hops}칸`}${o.shops.length ? `, ${o.shops.join("·")}` : ""})`).join(", ")}`);
+    if (outer.length) lines.push(`이 인물이 아는 바깥 구역 (물으면 길과 무엇이 있는지 일러 줄 수 있다. 이 밖은 짐작으로만): ${outer.map((o) => `${content.locations[o.zone]?.name ?? o.zone}(${o.hops === 1 ? "이웃" : `${o.hops}칸, ${content.locations[o.via]?.name ?? o.via} 지나`}${o.shops.length ? `, ${o.shops.join("·")}` : ""})`).join(", ")}`);
   }
   if (!g.knows) lines.push(`이 인물은 ${josa(zone ?? "이 구역", "을/를")} 잘 모른다${g.seen.length ? ` (함께 가 본 곳만 안다: ${g.seen.map((p) => p.name).join(", ")})` : " (와 본 적이 거의 없다)"}. 길을 물으면 모른다고 하거나 짐작으로만 말한다`);
   if (items.length) {

@@ -7,6 +7,7 @@ import { loadRealContent } from "../testing.ts";
 import { WorldManager } from "../world/manager.ts";
 import { leaderOf } from "../rules/company.ts";
 import { activeMissionOf, IMPROVISED_MISSION } from "../game/missions.ts";
+import { currentPlace } from "../rules/place.ts";
 
 /** 12-389 함께 나가는 사람과 즉흥 임무 (되돌린 유소진 판: 짝 임무에 무작위 짝 허세린이 붙고, 분대장은 따로 길잡이로 붙었다) */
 const content = loadRealContent();
@@ -120,5 +121,33 @@ describe("임무에 함께 나가는 사람 (12-389)", () => {
     const m = activeMissionOf(w.state().missions, w.state().playerId)!;
     expect(w.state().companions.filter((id) => w.state().bonds[id]?.missionId === m.id)).toEqual([TAEHO]);
     expect(w.state().companions.length).toBe(1 + w.state().companions.filter((id) => w.state().bonds[id]?.kind === "animal").length);
+  });
+
+  it("분대가 정해진 분대장은 자기 분대원만 데려온다 (PT53 h: 3분대 문하늘을 강태호가 데려갔다)", () => {
+    const w = world();
+    const other = content.roles.role_a_squad_leader!.squad!.find((id) => !MATES.includes(id))!;
+    enter(w, TAEHO, ...MATES, other);
+    const r = w.executeTool("improvise_mission", improv({ party: [TAEHO], squad: [MATES[0]!, other] }));
+    expect(r.ok).toBe(false);
+    expect(text(r)).toContain("분대원이 아니다");
+    expect(w.executeTool("pair_up", { target: TAEHO, accept: true, why: "수색", squad: [other] }).ok).toBe(false);
+  });
+
+  it("즉흥 임무의 판정은 한글 이름으로 적어도 id로 받는다", () => {
+    const w = world();
+    enter(w, TAEHO);
+    const labels = ["sense_danger", "scavenge"].map((id) => content.scenario.moves.find((m) => m.id === id)!.label);
+    const r = w.executeTool("improvise_mission", improv({ checks: labels }));
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(activeMissionOf(w.state().missions, w.state().playerId)!.requirements.slice(0, 2).map((q) => ("check" in q ? q.check : ""))).toEqual(["sense_danger", "scavenge"]);
+  });
+
+  it("판정 없이 장소만 옮기는 이동은 for_mission이 붙어도 거절하지 않는다 (PT53 a·h)", () => {
+    const w = world();
+    enter(w, TAEHO);
+    expect(w.executeTool("improvise_mission", improv({ party: [] })).ok).toBe(true);
+    const next = currentPlace(w.state(), content)!.near[0]!;
+    const r = w.executeTool("take_action", { intent: "옮긴다", check: null, activity: null, deed: null, target: null, narration_summary: null, for_mission: true, place_to: next });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
   });
 });

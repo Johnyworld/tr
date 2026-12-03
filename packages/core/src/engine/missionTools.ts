@@ -293,7 +293,7 @@ const improviseMission = defineTool({
     title: z.string().min(2).max(30).describe("임무 이름 (예: 태호 분대 수색에 붙어 약 찾기)"),
     briefing: z.string().min(5).max(160).describe("상관이 내리는 한두 문장"),
     where: z.string().nullable().describe("할 곳: outside(거점 밖 어디든) / near(거점과 맞닿은 곳) / enemy(적대하는 무리의 땅) / 구역 id. 거점 안 일이면 null"),
-    checks: z.array(z.string()).min(1).max(3).describe("해내야 할 판정 1~3개 (그 자리에서 대가 있는 성공 이상). 쓸 수 있는 판정은 오류 문구에 나온다"),
+    checks: z.array(z.string()).min(1).max(3).describe("해내야 할 판정 1~3개: 판정 id 문자열 배열 (예: [\"sense_danger\", \"scavenge\"]. 한글 이름이나 객체가 아니다). 그 자리에서 대가 있는 성공 이상. 쓸 수 있는 판정 id는 틀리면 오류 문구에 나온다"),
     bring: z.string().nullable().default(null).describe("찾아올 자원 id (식량·물·약 등, 1개). 아니면 null"),
     learns: z.string().max(120).nullable().default(null).describe("해내면 주인공이 알게 되는 것 한 줄 (알아 오기 일). 아니면 null"),
     urgency: z.enum(["urgent", "normal", "relaxed"]).describe("urgent 오늘 낮 안에 / normal 다음 날 저녁까지 / relaxed 이틀"),
@@ -312,9 +312,11 @@ const improviseMission = defineTool({
     const where = input.where?.trim() || null;
     if (where && !["outside", "near", "enemy"].includes(where) && !content.locations[where]) return { ok: false, error: `알 수 없는 곳: ${where} (outside / near / enemy / 구역 id / null)` };
     const allowed = missionChecks(content);
-    const badCheck = input.checks.find((c) => !allowed.includes(c));
-    if (badCheck) return { ok: false, error: `임무에 쓸 수 없는 판정: ${badCheck}. 쓸 수 있는 판정: ${allowed.join(", ")}` };
-    if (new Set(input.checks).size !== input.checks.length) return { ok: false, error: "같은 판정을 두 번 넣지 않는다." };
+    // 한글 이름으로 적었으면 id로 (PT53 c: "수색"·"경계")
+    const checks = input.checks.map((c) => (allowed.includes(c) ? c : (content.scenario.moves.find((m) => m.label === c.trim())?.id ?? c)));
+    const badCheck = checks.find((c) => !allowed.includes(c));
+    if (badCheck) return { ok: false, error: `임무에 쓸 수 없는 판정: ${badCheck}. 쓸 수 있는 판정 id: ${allowed.map((id) => `${id}(${content.scenario.moves.find((m) => m.id === id)?.label ?? id})`).join(", ")}` };
+    if (new Set(checks).size !== checks.length) return { ok: false, error: "같은 판정을 두 번 넣지 않는다." };
     const resources = content.scenario.resources.map((r) => r.id);
     if (input.bring && !resources.includes(input.bring)) return { ok: false, error: `찾아올 수 있는 자원: ${resources.join(", ")}` };
     if (where && missionPlace(state, content, where, player.factionId) === null) return { ok: false, error: `${where}: 지금 임무로 갈 수 있는 곳이 아니다.` };
@@ -323,7 +325,7 @@ const improviseMission = defineTool({
     if (typeof plan === "string") return { ok: false, error: plan };
     if (input.party === "squad" && !squadMembers(state, ctx.content).length && !squadOf(state, ctx.content)) return { ok: false, error: "주인공에게 분대가 없다. 함께 갈 사람을 목록으로 넣거나 혼자면 party: []." };
     const requirements: MissionInstance["requirements"] = [
-      ...input.checks.map((c) => {
+      ...checks.map((c) => {
         const group = content.scenario.mission_move_groups.find((g) => g.includes(c));
         return { check: c, min_outcome: "partial" as const, ...(group ? { alts: group.filter((m) => m !== c) } : {}) };
       }),

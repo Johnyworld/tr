@@ -476,10 +476,15 @@ function leadsProblem(state: GameState, content: ToolContext["content"], target:
 }
 
 /** 이 사람 밑의 분대원 가운데 지금 함께 나설 수 있는 사람 (역할 데이터의 분대장 commander → squad_mates). 분대를 두지 않은 사람이면 [] */
+/** 이 사람이 거느린 분대원 (역할 데이터의 분대장 commander → squad_mates). 분대를 두지 않은 사람이면 [] */
+function squadMatesOf(content: ToolContext["content"], leader: string): string[] {
+  return [...new Set(Object.values(content.roles).filter((r) => r.commander === leader).flatMap((r) => r.squad_mates ?? []))].sort();
+}
+
 function squadUnder(ctx: ToolContext, leader: string): string[] {
   const { store, content } = ctx;
   const state = store.getState();
-  const ids = new Set(Object.values(content.roles).filter((r) => r.commander === leader).flatMap((r) => r.squad_mates ?? []));
+  const ids = new Set(squadMatesOf(content, leader));
   return [...ids].filter((id) => id !== state.playerId && rankLevel(state, content, id) < rankLevel(state, content, leader) && (state.scene.present.includes(id) || inZone(state, content, id)) && !joinProblem(state, content, id)).sort();
 }
 
@@ -489,12 +494,15 @@ function squadAlongProblem(ctx: ToolContext, leader: string, ids: readonly strin
   const state = store.getState();
   if (ids.length > MAX_SQUAD_ALONG) return `데려오는 분대원은 ${MAX_SQUAD_ALONG}명까지다 (거점에 남는 사람도 있어야 한다).`;
   const lead = state.characters[leader];
+  const own = squadMatesOf(content, leader);
   for (const id of ids) {
     if (id === leader) return "이끄는 사람 자신은 squad에 넣지 않는다.";
     const c = state.characters[id];
     const name = playerCalls(state, content, id);
     if (!c || !lead || c.factionId !== lead.factionId) return `${name}: ${playerCalls(state, content, leader)}와 같은 무리 사람이 아니다.`;
     if (rankLevel(state, content, id) >= rankLevel(state, content, leader)) return `${name}: ${playerCalls(state, content, leader)}보다 계급이 낮은 사람만 데려온다.`;
+    // 분대가 정해진 분대장이면 자기 분대원만 (PT53 h, PT52 c·f·j: 3분대 문하늘을 강태호가 데려갔다)
+    if (own.length && !own.includes(id)) return `${name}: ${playerCalls(state, content, leader)}의 분대원이 아니다. 데려올 수 있는 분대원: ${own.map((m) => `${playerCalls(state, content, m)}(${m})`).join(", ")}.`;
     if (!state.scene.present.includes(id) && !inZone(state, content, id)) return `${name}: 이 구역에 없다.`;
     const bad = joinProblem(state, content, id);
     if (bad) return bad;
@@ -547,7 +555,7 @@ const pairUp = defineTool({
     target: z.string().describe("함께 나설 사람 id"),
     accept: z.boolean(),
     why: z.string().max(80).nullable().default(null).describe("(2) 왜 같이 가는지 한 줄 (예: 약 구하러 수색에 데려간다). 짝 제안에 답할 때는 null"),
-    squad: z.array(z.string()).default([]).describe("(2) target이 데려오는 분대원 id 1~3명. 없으면 []"),
+    squad: z.array(z.string()).default([]).describe("(2) target이 데려오는 분대원 id 1~3명 (분대가 정해진 분대장이면 그 분대원만). 없으면 []"),
     leads: z.string().max(80).nullable().default(null).describe("(2) 같은 계급이라 누가 이끌지 GM이 정할 때: target이 이끌면 그 까닭(짬밥 등) 한 줄, 주인공이 이끌면 \"player\". 계급으로 정해지면 null"),
     in_hours: z.number().int().min(1).max(72).nullable().default(null).describe("(2) 지금이 아니라 나중에 합류하기로 했으면 몇 시간 뒤. 아니면 null"),
     alone: z.string().max(80).nullable().default(null).describe("(2) 분대장이 분대원 없이 혼자 따라나서는 까닭 한 줄 (분대원이 이 구역에 있으면 squad와 alone 가운데 하나를 꼭 정한다, 12-384). 아니면 null"),

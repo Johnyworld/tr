@@ -1011,7 +1011,9 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   {
     const m = forMission ? start.missions[forMission] : undefined;
     // 시간을 쓰기 전에 알린다 (플레이 테스트 12: 탄약 운반 짐을 두 시간 꾸린 뒤에야 "임무로 치지 않는다"가 나왔다)
-    if (m?.place && !input.move_to && !atMissionPlace(m, start.playerZone, start.zones, start.factions)) {
+    // 판정·활동 없이 장소만 옮기면 임무로 셀 것이 없으니 거절하지 않는다 (PT53 a·h, PT51 a: 거점 안 이동에 for_mission을 붙였다가 다시 불렀다)
+    const justWalking = input.place_to !== null && input.place_to !== undefined && !input.check && !input.activity;
+    if (m?.place && !input.move_to && !justWalking && !atMissionPlace(m, start.playerZone, start.zones, start.factions)) {
       return { ok: false, error: `여기는 임무의 장소(${m.place.label})가 아니라 임무로 치지 않는다. 임무 장소로 옮겨 가서 하거나, 임무와 상관없는 일이면 for_mission: false로 한다 (시간은 흐르지 않았다).` };
     }
   }

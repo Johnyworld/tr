@@ -34,7 +34,9 @@ export function runRoadInfected(ctx: ToolContext, risk = 1, where: "road" | "pla
   if (threatInScene(state, content).length) return none;
   const level = infestationOf(content, state, zone);
   if (rng() >= ((where === "road" ? rule.chance : rule.place_chance)[level] ?? 0) * risk) return none;
-  const pool = templatesHere(state, content, zone).filter((t) => templateKind(t) === "infected");
+  // 압력별 틀: 압력 0에는 나올 만한 틀이 없으니 압력 1의 틀(기어다니는 것)로 본다 (사용자 결정 2026-12-03: 압력 0도 장소 이동에서 가끔 기어다니는 것)
+  const at = (n: number) => templatesHere({ ...state, infested: { ...state.infested, [zone]: n } }, content, zone).filter((t) => templateKind(t) === "infected");
+  const pool = at(Math.max(1, level));
   if (!pool.length) return none;
   const [lo, hi] = rule.count[level] ?? [1, 1];
   const n = lo + Math.floor(rng() * (hi - lo + 1));
@@ -42,8 +44,12 @@ export function runRoadInfected(ctx: ToolContext, risk = 1, where: "road" | "pla
   const seen: Record<string, number> = {};
   const ids: string[] = [];
   const names: string[] = [];
+  // 가끔은 한 단계 높은 압력에서 나올 틀이 섞인다 (사용자 결정 2026-12-03, PT60: 압력 1 구역은 기어다니는 것만 나와 세 판 모두 그것뿐이었다)
+  // 압력 0은 기어다니는 것만
+  const upPool = rule.step_up > 0 && level >= 1 && level < 3 ? at(level + 1) : [];
   for (let i = 0; i < n; i++) {
-    const t = pool[Math.floor(rng() * pool.length)]!;
+    const from = upPool.length && rng() < rule.step_up ? upPool : pool;
+    const t = from[Math.floor(rng() * from.length)]!;
     const k = (seen[t.id] = (seen[t.id] ?? 0) + 1);
     const label = `${t.label}${ORDINAL[k - 1] ?? ` ${k}`}`;
     ids.push(spawnIntoScene(ctx, t, label).id);

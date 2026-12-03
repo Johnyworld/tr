@@ -99,12 +99,15 @@ export function autoplay(world: GameWorld, content: Content, rng: Rng, turns: nu
       const direct = world.executeTool("take_action", { ...base, intent: "길로 나간다", place_to: road, ignore_story: true });
       if (!direct.ok) {
         for (const step of pathTo(world, road)) {
+          // 지나는 칸에서 감염체가 나왔으면 먼저 맞선다 (12-400: 장소 이동 칸마다 굴린다)
+          faceInfected();
           const s0 = world.state();
           const label = knowsPlace(s0, world.content, s0.playerZone, step) ? step : `문${unknownDoors(s0, world.content).some((p) => p.id === step) ? doorNumber(s0, world.content, step) : 0}`;
           if (label === "문0" || !world.executeTool("take_action", { ...base, intent: "한 칸 나간다", place_to: label, ignore_story: true }).ok) break;
         }
       }
       // 길로 나가는 사이 열린 이야기(불려 감 등)는 GM처럼 모른 척하고 다시 한다: 다른 자리로 불려 갔으면 다음 바퀴에 다시 걷는다 (12-306, 간격을 줄이자 하얀매 판에서 본보기에 불려 갔다)
+      faceInfected();
       out = world.executeTool(name, world.state().activeStorylet ? { ...(input as object), ignore_story: true } : input);
     }
     // 길로 나간 뒤 다시 한 행동이 막 열린 이야기에 막혔으면 한 번 더 모른 척한다 (12-302: 길목 매복이 길에서 열렸다)

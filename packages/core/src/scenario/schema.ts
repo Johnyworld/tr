@@ -1539,6 +1539,8 @@ export const scenarioFileSchema = z
             /** 구역 안에서 장소를 옮길 때 지나는 칸마다의 확률 (압력 0~3별). 장소 이동은 잦아 구역보다 낮게 */
             place_chance: z.array(z.number().min(0).max(1)).length(4).default([0, 0, 0, 0]),
             count: z.array(z.tuple([z.number().int().min(1), z.number().int().min(1)])).length(4),
+            /** 한 마리마다 이 확률로 한 단계 높은 압력에서 나올 틀 가운데서 고른다 (압력 1 구역에도 가끔 더 센 것이) */
+            step_up: z.number().min(0).max(1).default(0),
             notice: id,
           })
           .optional(),

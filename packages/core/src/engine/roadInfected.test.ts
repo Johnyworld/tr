@@ -32,6 +32,15 @@ describe("길 끝의 감염체", () => {
     expect(out.ok && out.resultText).toContain("먼저 들켰다");
   });
 
+  it("압력 1 구역에도 가끔 한 단계 위의 감염체가 섞인다 (step_up)", () => {
+    const w = make(0);
+    press(w, "bus_depot", 1);
+    go(w, "bus_depot");
+    const templates = infectedHere(w).map((id) => w.state().characters[id]?.extra?.template);
+    // 압력 1에서는 기어다니는 것만 나올 수 있지만, 난수 0이면 step_up에 걸려 압력 2의 틀에서 고른다
+    expect(templates.some((t) => (content.extras[t ?? ""]?.appears?.min_infested ?? 0) >= 2)).toBe(true);
+  });
+
   it("압력이 0인 구역과 확률을 넘긴 굴림에서는 나오지 않는다", () => {
     const quiet = make(0);
     press(quiet, "bus_depot", 0);
@@ -56,6 +65,20 @@ describe("장소를 옮길 때의 감염체", () => {
     expect(out.ok, out.ok ? "" : out.error).toBe(true);
     expect(infectedHere(w).length).toBeGreaterThanOrEqual(1);
     expect(out.ok && out.resultText).toContain(`${currentPlace(w.state(), content)!.name}에 감염체가 있다`);
+  });
+});
+
+describe("압력 0의 장소 이동", () => {
+  it("구역에 닿을 때는 나오지 않지만, 장소를 옮기면 가끔 기어다니는 것만 나온다", () => {
+    const w = make(0);
+    press(w, "bus_depot", 0);
+    go(w, "bus_depot");
+    expect(infectedHere(w)).toEqual([]);
+    const out = act(w, { intent: "옆 문으로 들어간다", place_to: "문1" });
+    expect(out.ok, out.ok ? "" : out.error).toBe(true);
+    const templates = infectedHere(w).map((id) => w.state().characters[id]?.extra?.template);
+    expect(templates.length).toBeGreaterThanOrEqual(1);
+    expect(templates.every((t) => (content.extras[t ?? ""]?.appears?.min_infested ?? 0) <= 1)).toBe(true);
   });
 });
 

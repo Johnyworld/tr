@@ -300,41 +300,37 @@ describe("PT50 고침 (12-381)", () => {
 });
 
 describe("무리 동행이면 채비 (12-383)", () => {
-  it("무리 사람과 동행으로 거점을 나서면 임무가 아니어도 지니지 않은 채비를 챙겨 준다", () => {
+  it("무리 사람을 동행으로 청해 붙이면 임무가 아니어도 그 자리에서 지니지 않은 채비를 준다 (PT54: 임무 채비처럼 정한 자리에서)", () => {
     const w = world();
     const me = w.state().playerId;
     // 가진 손전등은 내려놓는다 (지니지 않은 것만 준다)
     const had = w.state().characters[me]!.inventory.flashlight ?? 0;
     if (had) w.ctx().store.append({ type: "item_consumed", holder: me, itemId: "flashlight", quantity: had });
-    withLeader(w);
+    const { r } = withLeader(w);
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(text(r)).toContain("채비로");
+    expect(w.state().characters[me]!.inventory.flashlight ?? 0).toBeGreaterThan(0);
+    // 담 밖으로 나서거나 구역을 옮길 때는 다시 주지 않는다
     const out = leave(w);
     expect(out.ok, out.ok ? "" : out.error).toBe(true);
-    expect(text(out)).toContain("채비로");
-    expect(w.state().characters[me]!.inventory.flashlight ?? 0).toBeGreaterThan(0);
-    // 밖에서 구역을 옮길 때는 다시 주지 않는다
+    expect(text(out)).not.toContain("채비로");
     const next = neighbors(content, w.state().playerZone!).find((z) => z !== w.state().playerZone && content.locations[z]?.kind === "zone" && npcKnownZones(w.state(), content, LEADER).includes(z));
     if (next) expect(text(w.executeTool("take_action", act({ move_to: next })))).not.toContain("채비로");
   });
 
-  it("채비는 거점의 담 밖으로 나서는 장소 이동에서 나온다 (PT52: 다음 구역에 가서야 나왔다)", () => {
+  it("약속해 둔 동행이 따라나서면 담 밖으로 나설 때 채비를 준다", () => {
     const w = world();
     const me = w.state().playerId;
     const had = w.state().characters[me]!.inventory.flashlight ?? 0;
     if (had) w.ctx().store.append({ type: "item_consumed", holder: me, itemId: "flashlight", quantity: had });
-    const zone = w.state().playerZone!;
-    const places = placesIn(w.state(), content, zone);
-    const gate = places.find((p) => p.gate && p.near.some((n) => depthAt(w.state(), content, n, zone) === 0))!;
-    expect(gate).toBeDefined();
-    const outside = gate.near.find((n) => depthAt(w.state(), content, n, zone) === 0)!;
-    w.ctx().store.append({ type: "place_moved", from: currentPlace(w.state(), content)?.id ?? null, to: gate.id });
-    withLeader(w);
-    const out = w.executeTool("take_action", act({ place_to: outside }));
+    const { r } = withLeader(w, { in_hours: 1 });
+    expect(r.ok, r.ok ? "" : r.error).toBe(true);
+    expect(text(r)).not.toContain("채비로");
+    wait(w, 70);
+    const out = leave(w);
     expect(out.ok, out.ok ? "" : out.error).toBe(true);
-    expect(w.state().playerZone).toBe(zone);
+    expect(w.state().companions).toContain(LEADER);
     expect(text(out)).toContain("채비로");
-    // 이어서 구역을 옮길 때는 다시 주지 않는다
-    const next = neighbors(content, zone).find((z) => content.locations[z]?.kind === "zone" && npcKnownZones(w.state(), content, LEADER).includes(z));
-    if (next) expect(text(w.executeTool("take_action", act({ move_to: next })))).not.toContain("채비로");
   });
 
   it("혼자 나서면 채비가 없다", () => {

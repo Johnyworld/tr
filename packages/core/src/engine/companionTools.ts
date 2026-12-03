@@ -502,7 +502,10 @@ function squadAlongProblem(ctx: ToolContext, leader: string, ids: readonly strin
     if (!c || !lead || c.factionId !== lead.factionId) return `${name}: ${playerCalls(state, content, leader)}와 같은 무리 사람이 아니다.`;
     if (rankLevel(state, content, id) >= rankLevel(state, content, leader)) return `${name}: ${playerCalls(state, content, leader)}보다 계급이 낮은 사람만 데려온다.`;
     // 분대가 정해진 분대장이면 자기 분대원만 (PT53 h, PT52 c·f·j: 3분대 문하늘을 강태호가 데려갔다)
-    if (own.length && !own.includes(id)) return `${name}: ${playerCalls(state, content, leader)}의 분대원이 아니다. 데려올 수 있는 분대원: ${own.map((m) => `${playerCalls(state, content, m)}(${m})`).join(", ")}.`;
+    if (own.length && !own.includes(id)) {
+      const ready = squadUnder(ctx, leader);
+      return `${name}: ${playerCalls(state, content, leader)}의 분대원이 아니다. ${ready.length ? `지금 데려올 수 있는 분대원: ${ready.map((m) => `${playerCalls(state, content, m)}(${m})`).join(", ")}` : "지금 데려올 수 있는 분대원이 없다 (alone에 까닭)"}.`;
+    }
     if (!state.scene.present.includes(id) && !inZone(state, content, id)) return `${name}: 이 구역에 없다.`;
     const bad = joinProblem(state, content, id);
     if (bad) return bad;
@@ -624,7 +627,9 @@ const pairUp = defineTool({
       };
     }
     const joined = joinAsked(ctx, input.target, why, bond, squad, leads, input.alone?.trim() || pledge?.alone || null);
-    const kit = outingOutfitLine(ctx);
+    // 채비는 함께 나서기로 정한 자리에서 준다 (임무 채비처럼). 같은 구역 안의 장소까지 바래다주기면 주지 않는다
+    const inBaseErrand = !!bond.until?.place && (bond.until.zone ?? state.playerZone) === state.playerZone;
+    const kit = outingOutfitLine(ctx, !inBaseErrand);
     return { ok: true, resultText: kit ? `${joined}\n${kit}` : joined, display: { type: "presence", npcName: name, action: "enter" } };
   },
 });
@@ -683,11 +688,12 @@ export function insideOwnBase(state: GameState, content: ToolContext["content"])
   return atOwnBase(state, content) && withinWalls(state, content);
 }
 
-export function outingOutfitLine(ctx: ToolContext): string | null {
+export function outingOutfitLine(ctx: ToolContext, decided = false): string | null {
   const { store, content } = ctx;
   const state = store.getState();
   const me = state.characters[state.playerId];
-  if (!me?.factionId || insideOwnBase(state, content) || activeMissionOf(state.missions, me.id)) return null;
+  // decided: 함께 나서기로 정한 때 (pair_up). 거점 안이어도 그때 준다 (PT54: 임무 채비처럼 정한 자리에서)
+  if (!me?.factionId || (!decided && insideOwnBase(state, content)) || activeMissionOf(state.missions, me.id)) return null;
   const mates = activeCompanions(state).filter((id) => {
     const c = state.characters[id];
     return !!c && c.factionId === me.factionId && !isCreature(content, c) && state.bonds?.[id]?.kind !== "prisoner";

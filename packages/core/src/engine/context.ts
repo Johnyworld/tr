@@ -643,7 +643,9 @@ function describePlaces(state: GameState, content: Content): string {
     // 갇힌 사람은 그 자리에 있는 것을 주인공이 알 때만 (12-262, PT16·PT17 졸병: 적 거점에 막 들어서자 행방 모를 실종자의 자리가 보였다)
     // 집이 있는 아는 사람(가족 등)은 이 판에서 직접 본 뒤에만 (12-267, PT19·PT20 튜토리얼, 공통 규칙 15 homeHidden)
     // 남의 땅에서는 있어 본 장소의 사람만 (12-305)
-    const people = (knowsWhoIsAt(state, content, state.playerZone, p.id) ? peopleAt(state, content, state.playerZone, p.id) : []).filter((id) => known.has(id) && (p.id === here?.id || !homeHidden(state, id)) && (!heldOf(state.characters[id]) || p.id === here?.id || heldSeenZone(state, id) === state.playerZone));
+    const routine = (knowsWhoIsAt(state, content, state.playerZone, p.id) ? peopleAt(state, content, state.playerZone, p.id) : []).filter((id) => known.has(id) && (p.id === here?.id || !homeHidden(state, id)) && (!heldOf(state.characters[id]) || p.id === here?.id || heldSeenZone(state, id) === state.playerZone));
+    // 지금 자리면 장면에 든 사람도 여기 있다 (PT54 a·e·j, PT53 j, PT52 i: 장면의 강태호·한도윤이 막사 줄에 없어 정문에 있는 줄 알았다)
+    const people = p.id === here?.id ? [...new Set([...routine, ...state.scene.present.filter((id) => id !== state.playerId && !state.companions.includes(id) && !!state.characters[id] && !state.characters[id]!.dead)])] : routine;
     // 이웃과 길 (장소 개편): 이웃은 5분, 길은 이어지는 구역
     // 처음 가는 구역은 이 길에서만 떠난다 (12-304, knowsZone)
     const toZones = p.road && p.to.length ? `, 길: ${p.to.map((z) => `${content.locations[z]?.name ?? z}${knowsZone(state, content, z) ? "" : "(처음 가는 곳: 이 길에서)"}`).join("·")} 쪽` : "";

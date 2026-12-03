@@ -16,7 +16,9 @@ import { runCompanions } from "./companionTools.ts";
  * 청해서 붙는 동행과 이끄는 사람 (12-380, 유소진 판: 수색 분대장에게 따라가겠다고 했는데 셋만 나갔고,
  * 분대장은 구시가를 모른다고 했고, 갈 곳을 주인공에게 정하라고 했다)
  */
-const content = loadRealContent();
+const real = loadRealContent();
+// 길을 보는 테스트라 길 끝의 감염체(12-398)는 끈다
+const content = { ...real, scenario: { ...real.scenario, infestation: real.scenario.infestation && { ...real.scenario.infestation, road: undefined } } };
 const choice = { name: "서진", gender: "female" as const, abilities: null, portrait: null, traits: [] };
 const ROLE = "role_a_grunt";
 const LEADER = content.roles[ROLE]!.commander!; // 강태호 (분대장, 수색대원)

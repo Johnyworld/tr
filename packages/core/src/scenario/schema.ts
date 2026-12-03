@@ -1529,6 +1529,20 @@ export const scenarioFileSchema = z
         /** 몰려든 구역에 들어서면 (플레이 테스트 11, D5): 기준값보다 높은 단계 하나당 per_level 확률로 tag 이야기 하나가 열린다 */
         arrival: z.strictObject({ tag: id, per_level: z.number().min(0).max(1) }).optional(),
         /**
+         * 길 끝의 감염체 (12-398): 구역을 옮겨 닿을 때마다 닿은 구역의 압력(0~3)별 chance로 감염체를 만난다.
+         * 그 자리에 나올 만한 감염체 틀(appears)에서 count[압력] 범위만큼 장면에 들이고, 주인공이 notice(스킬 id) 반응 판정으로 누가 먼저 알아챘는지 굴린다.
+         * 이야기가 아니라 장면의 인물이라, 그다음은 맞서기·숨기·달아나기 판정이다
+         */
+        road: z
+          .strictObject({
+            chance: z.array(z.number().min(0).max(1)).length(4),
+            /** 구역 안에서 장소를 옮길 때 지나는 칸마다의 확률 (압력 0~3별). 장소 이동은 잦아 구역보다 낮게 */
+            place_chance: z.array(z.number().min(0).max(1)).length(4).default([0, 0, 0, 0]),
+            count: z.array(z.tuple([z.number().int().min(1), z.number().int().min(1)])).length(4),
+            notice: id,
+          })
+          .optional(),
+        /**
          * 무리 형편(9.13)에 오르는 말 (12-120): 그 무리 땅의 압력이 기준값보다 1·2·3 높을 때. "{무리} 쪽 {말}는 말이 돈다"로 소문이 된다.
          * 없으면 형편에 오르지 않는다
          */

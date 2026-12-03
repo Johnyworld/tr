@@ -1,3 +1,4 @@
+import { threatInScene } from "../rules/situation.ts";
 import { gateClosedTo } from "../rules/admission.ts";
 import { admissionOf } from "../rules/admission.ts";
 import { baseOfNow } from "../rules/home.ts";
@@ -68,7 +69,19 @@ export function autoplay(world: GameWorld, content: Content, rng: Rng, turns: nu
   const startTime = world.state().time;
   const base = { check: null, activity: null, deed: null, target: null, narration_summary: null, for_mission: false };
   const moves = content.scenario.moves;
-  const tool = (name: string, input: unknown) => {
+  // 곁의 감염체에 맞선다 (12-398: 감염체 곁에서는 손일·판정 없는 떠나기가 막힌다). 세 번 맞서고도 남으면 물리친 셈으로 내보낸다
+  const faceInfected = () => {
+    const fight = world.content.scenario.moves.find((m) => m.id === "fight") ?? world.content.scenario.moves[0]!;
+    const down = () => {
+      const me = world.state().characters[world.state().playerId];
+      return !me || me.dead || isIncapacitated(world.content, me);
+    };
+    for (let i = 0; i < 3 && threatInScene(world.state(), world.content).length && !down(); i++) {
+      world.executeTool("take_action", { intent: "곁의 감염체에 맞선다", target: threatInScene(world.state(), world.content)[0], check: { move: fight.id, stat: fight.stats[0], difficulty: "normal", harm_on_failure: "light", harm_cause: "맞붙었다", harm_kind: "other", infected_source: true, target_harm: "light", distance: "close" }, activity: null, deed: null, narration_summary: null, for_mission: false });
+    }
+    for (const id of threatInScene(world.state(), world.content)) world.executeTool("npc_presence", { npc_id: id, action: "leave" });
+  };
+  const tool = (name: string, input: unknown, depth = 0): ReturnType<typeof world.executeTool> => {
     let out = world.executeTool(name, input);
     // 이야기를 둔 채 같은 자리에서 오래 걸리는 일은 거절된다 (플레이 테스트 13): GM처럼 모른 척하고 다시 한다
     if (!out.ok && name === "take_action" && out.error.includes("ignore_story")) out = world.executeTool(name, { ...(input as object), ignore_story: true });
@@ -82,6 +95,7 @@ export function autoplay(world: GameWorld, content: Content, rng: Rng, turns: nu
         (out.error.includes("아직 모른다") ? roadsIn(world.state(), world.content, world.state().playerZone).find((r) => r.to.includes(dest))?.id : undefined);
       if (!road) break;
       // 먼저 길로 바로 (우리 땅·아는 땅은 여러 칸을 한 번에 걷는다), 안 되면 이웃을 따라 한 칸씩 (모르는 칸은 문 번호로)
+      faceInfected();
       const direct = world.executeTool("take_action", { ...base, intent: "길로 나간다", place_to: road, ignore_story: true });
       if (!direct.ok) {
         for (const step of pathTo(world, road)) {
@@ -102,8 +116,8 @@ export function autoplay(world: GameWorld, content: Content, rng: Rng, turns: nu
     }
     // 다시 해 볼 수 있는 판정이 남아 되물으면 (12-240) 그대로 보고한다
     if (!out.ok && name === "report_mission" && out.error.includes("final: true")) out = world.executeTool(name, { ...(input as object), final: true });
-    // 위협 앞에서는 오래 걸리는 일을 못 한다 (공통 규칙 4): GM처럼 먼저 맞선다
-    if (!out.ok && name === "take_action" && out.error.includes("곁에 위협이 있다")) {
+    // 위협 앞에서는 오래 걸리는 일을 못 한다 (공통 규칙 4): GM처럼 먼저 맞선다. 곁의 감염체 앞의 손일·떠나기도 같다 (12-398)
+    if (!out.ok && name === "take_action" && (out.error.includes("곁에 위협이 있다") || out.error.includes("곁에 감염체가"))) {
       const fight = world.content.scenario.moves.find((m) => m.id === "fight") ?? world.content.scenario.moves[0]!;
       const threats = () => world.state().scene.present.filter((id) => !world.state().characters[id]?.dead && (out.ok ? false : out.error.includes(`(${id})`)));
       let last: ReturnType<typeof world.executeTool> = out;
@@ -114,11 +128,13 @@ export function autoplay(world: GameWorld, content: Content, rng: Rng, turns: nu
       for (let i = 0; i < 3 && threats().length && !down(); i++) {
         last = world.executeTool(name, { intent: "곁의 위협에 맞선다", target: threats()[0], check: { move: fight.id, stat: fight.stats[0], difficulty: "normal", harm_on_failure: "light", harm_cause: "맞붙었다", harm_kind: "other", infected_source: true, target_harm: "light", distance: "close" }, activity: null, deed: null, narration_summary: null, for_mission: false });
       }
-      // 그래도 남았으면 물리친 셈으로 내보낸다 (자동 플레이가 멈추지 않게)
+      // 그래도 남았으면 물리친 셈으로 내보낸다 (자동 플레이가 멈추지 않게). 곁의 감염체도 (12-398)
       for (const id of threats()) world.executeTool("npc_presence", { npc_id: id, action: "leave" });
+      if (!down()) faceInfected();
       // 맞서다 쓰러졌거나 죽었으면 하려던 일은 접는다
       if (down()) return last;
-      out = world.executeTool(name, input);
+      // 다시 할 때는 처음부터 (길로 나가기 같은 앞의 재시도를 다시 거친다, 12-398: 떠나기가 감염체에 먼저 막혀 길 찾기를 건너뛰었다)
+      out = depth > 0 || threatInScene(world.state(), world.content).length ? world.executeTool(name, input) : tool(name, input, depth + 1);
       // 맞서는 사이 새 이야기가 열렸으면 모른 척하고 다시 한다
       if (!out.ok && out.error.includes("ignore_story")) out = world.executeTool(name, { ...(input as object), ignore_story: true });
     }

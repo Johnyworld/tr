@@ -27,7 +27,8 @@ const asleep = parse({
   setup: "{zone}에서 자다 깨니 무언가 곁에 있다.",
   choices: [{ id: "pass", label: "굳는다", effects: [] }],
 });
-const content = { ...base, storylets: { camp_watched_test: watched, camp_asleep_test: asleep } };
+// 길 끝의 감염체(12-398)는 난수 0이면 늘 나오므로 끈다
+const content = { ...base, scenario: { ...base.scenario, infestation: base.scenario.infestation && { ...base.scenario.infestation, road: undefined } }, storylets: { camp_watched_test: watched, camp_asleep_test: asleep } };
 const make = (roll: number) =>
   new WorldManager({ savesDir: mkdtempSync(join(tmpdir(), "trpg-camp-")), content, rngFactory: () => () => roll }).create("mcp", "role_a_grunt");
 type World = ReturnType<typeof make>;

@@ -112,13 +112,15 @@ describe("무소속 자유 시나리오 자동 플레이 (실제 콘텐츠)", ()
     }
     expect(fired.size).toBeGreaterThanOrEqual(3);
     expect(joined).toBeGreaterThanOrEqual(1);
-  }, 300_000);
+  }, 600_000); // main에서도 276초였다. 길 끝의 감염체(12-398)로 싸움이 늘어 300초를 넘겼다
 });
 
 describe("연고와 함께 다니는 떠돌이 자동 플레이 (기획서 7.9)", () => {
   it("오류 없이 돌고, 떨어졌다가 다시 합류한다", async () => {
     const { buildCustomRole } = await import("../game/customStart.ts");
-    const content = loadContent(REAL);
+    const real = loadContent(REAL);
+    // 연고의 이별·합류를 보는 판이라 길 끝의 감염체(12-398)는 끈다: 드문 일이라 난수 흐름이 바뀌면 네 판에 한 번도 안 나온다
+    const content = { ...real, scenario: { ...real.scenario, infestation: real.scenario.infestation && { ...real.scenario.infestation, road: undefined } } };
     let parted = 0;
     let rejoined = 0;
     for (const [seed, kin] of [[1, "kin_young"], [2, "kin_elder"], [3, "kin_sibling"], [4, "kin_partner"]] as const) {

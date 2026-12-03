@@ -107,24 +107,19 @@ const spawnExtra = defineTool({
     age: z.number().int().min(1).max(95).nullable().default(null).describe("서술에서 이미 드러난 나이. 정하지 않았으면 null (틀의 나이 범위 밖이면 범위 끝으로)"),
   }),
   run(input, ctx) {
-    const { store, content, rng } = ctx;
+    const { store, content } = ctx;
     const state = store.getState();
     const template = content.extras[input.template];
     if (!template) return { ok: false, error: `알 수 없는 엑스트라 틀: ${input.template} (가능: ${Object.keys(content.extras).join(", ")})` };
     const player = state.characters[state.playerId];
     if (!player || player.dead) return { ok: false, error: "플레이어 캐릭터가 없습니다." };
-    const id = `ex_${state.nextExtraNo}`;
     const genders = content.scenario.creation?.genders.map((g) => g.id) ?? [];
     if (input.gender && genders.length && !genders.includes(input.gender)) return { ok: false, error: `알 수 없는 성별: ${input.gender} (가능: ${genders.join(", ")})` };
     if (input.gender && template.gender && template.gender !== input.gender) return { ok: false, error: `${input.template} 틀은 성별이 정해져 있다 (${template.gender}).` };
-    const usedNames = new Set(Object.values(state.characters).map((c) => c.name));
-    // 같은 틀의 다른 엑스트라와 겉모습이 겹치지 않게 (12-261, PT16 섬)
-    const usedLooks = new Set(Object.values(state.characters).flatMap((c) => (c.extra ? [c.extra.look] : [])));
     const [lo, hi] = template.age;
     const age = input.age == null ? undefined : Math.min(hi, Math.max(lo, input.age));
-    const character = createExtraCharacter(content, template, { id, label: input.label, zone: state.playerZone, time: state.time, usedNames, usedLooks, ...(input.gender ? { gender: input.gender } : {}), ...(age !== undefined ? { age } : {}) }, rng);
-    store.append({ type: "extra_spawned", character });
-    noteFirstMeeting(ctx, id);
+    const character = spawnIntoScene(ctx, template, input.label, { ...(input.gender ? { gender: input.gender } : {}), ...(age !== undefined ? { age } : {}) });
+    const id = character.id;
     const items = Object.entries(character.inventory).map(([i, q]) => `${content.items[i]?.name ?? i}(${i}) ×${q}`);
     return {
       ok: true,
@@ -187,6 +182,22 @@ const learnName = defineTool({
 export const EXTRA_TOOLS = [spawnExtra, learnName] as const;
 
 /**
+ * 틀로 엑스트라를 만들어 지금 구역의 장면에 들인다 (spawn_extra와 길 끝의 감염체가 함께 쓴다).
+ * 능력·소지품·겉모습은 코드가 굴린다. 처음 만난 기억을 남긴다
+ */
+export function spawnIntoScene(ctx: ToolContext, template: ExtraContent, label: string, opts: { gender?: string; age?: number } = {}): Character {
+  const state = ctx.store.getState();
+  const id = `ex_${state.nextExtraNo}`;
+  const usedNames = new Set(Object.values(state.characters).map((c) => c.name));
+  // 같은 틀의 다른 엑스트라와 겉모습이 겹치지 않게 (12-261, PT16 섬)
+  const usedLooks = new Set(Object.values(state.characters).flatMap((c) => (c.extra ? [c.extra.look] : [])));
+  const character = createExtraCharacter(ctx.content, template, { id, label, zone: state.playerZone, time: state.time, usedNames, usedLooks, ...opts }, ctx.rng);
+  ctx.store.append({ type: "extra_spawned", character });
+  noteFirstMeeting(ctx, id);
+  return character;
+}
+
+/**
  * 인물이 장면에 들어온다 (npc_entered). 처음 보는 사람이면 첫인상과 "이름 모름" 기억을 남긴다.
  * 장면에 인물을 들이는 곳(npc_presence, 이야기 배역, 치트)은 모두 이것을 쓴다
  */
@@ -225,12 +236,18 @@ function addBeliefTo(ctx: ToolContext, characterId: string, fact: string, source
 /** GM 상태에 넣는 틀 목록 (고를 수 있는 것) */
 export function describeExtraTemplates(state: GameState, content: Content): string {
   // 지금 여기서 마주칠 만한 틀만 (appears, 기획서 7.10). 연고 틀처럼 이야기로만 생기는 것은 appears.zones: []로 숨긴다
-  const zone = state.playerZone;
+  const list = templatesHere(state, content, state.playerZone);
+  if (list.length === 0) return "";
+  return `엑스트라 틀 (지금 여기서 마주칠 만한 사람·동물·감염체. 이름 없는 인물이 주인공과 엮이면 spawn_extra로 만든다. 이야기에 붙잡을 사람이면 promote_extra. 감염체와 맞서면 하나하나 spawn_extra로 장면에 들인다):\n${list.map((t) => `- ${t.id}: ${t.label}${templateKind(t) === "person" ? "" : ` (${KIND_LABELS[templateKind(t)]})`}`).join("\n")}`;
+}
+
+/** 지금 이 구역에서 마주칠 만한 틀 (appears, 기획서 7.10). GM 목록과 길 끝의 감염체가 함께 쓴다 */
+export function templatesHere(state: GameState, content: Content, zone: string | null): ExtraContent[] {
   const owner = zone ? (state.zones[zone]?.owner ?? null) : null;
   const mine = state.characters[state.playerId]?.factionId ?? "";
   const ownerKind = owner === null ? "none" : owner === mine ? "own" : "other";
   const segment = segmentOf(state.time);
-  const list = Object.values(content.extras).filter((t) => {
+  return Object.values(content.extras).filter((t) => {
     const a = t.appears;
     // 외딴곳에는 그곳을 직접 적은 틀만
     if (zone && content.locations[zone]?.isolated) return !!a?.zones?.includes(zone);
@@ -242,8 +259,6 @@ export function describeExtraTemplates(state: GameState, content: Content): stri
     if (a.min_infested !== undefined && (!zone || infestationOf(content, state, zone) < a.min_infested)) return false;
     return true;
   });
-  if (list.length === 0) return "";
-  return `엑스트라 틀 (지금 여기서 마주칠 만한 사람·동물·감염체. 이름 없는 인물이 주인공과 엮이면 spawn_extra로 만든다. 이야기에 붙잡을 사람이면 promote_extra. 감염체와 맞서면 하나하나 spawn_extra로 장면에 들인다):\n${list.map((t) => `- ${t.id}: ${t.label}${templateKind(t) === "person" ? "" : ` (${KIND_LABELS[templateKind(t)]})`}`).join("\n")}`;
 }
 
 /** 성별에 맞는 겉모습 하나 (성별이 적힌 겉모습은 그 성별일 때만) */

@@ -22,6 +22,7 @@ import { checkNeed, checkNeedIds, checkNeedsGuide, needExtraMinutes, needItem } 
 import { opponentHarm } from "./opposition.ts";
 import { calmAfterSleep, fearTagIds, frighten, FRIGHT_CAUSES } from "./fear.ts";
 import { hostileHere, hostileZone, raiseAlarm, runAlarm, runInfestedArrival, runRoadEvent } from "./storyletTools.ts";
+import { runRoadInfected } from "./roadInfected.ts";
 import { atStake } from "../rules/stakes.ts";
 import { ableNow, npcLeader, shareHarmWith } from "../rules/company.ts";
 import { isCreature } from "../game/kinds.ts";
@@ -482,7 +483,7 @@ function settleGateSneak(ctx: ToolContext, sneak: { from: string | null; owner: 
   return out;
 }
 
-function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved: readonly string[] = [], pending: readonly string[] = [], walking: readonly string[] = [], passing: readonly Place[] = []): string {
+function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved: readonly string[] = [], pending: readonly string[] = [], walking: readonly string[] = [], passing: readonly Place[] = [], sink: ToolDisplayEvent[] = []): string {
   const { store, content } = ctx;
   const s0 = store.getState();
   const from = currentPlace(s0, content)?.id ?? null;
@@ -498,15 +499,26 @@ function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved
   // 가운데 칸을 하나씩 지나간다 (12-376): 지나간 곳으로 남는다. 지나는 칸에 일이 생기면(그 자리의 이야기, 위협) 그 칸에서 멈춘다
   let stoppedAt: Place | null = null;
   let walked = 0;
+  // 칸마다 감염체를 굴린다 (12-398 장소 이동, 실내도): 걸리면 그 칸에서 멈춘다
+  const met: string[] = [];
+  const meet = () => {
+    const out = runRoadInfected(ctx, 1, "place");
+    met.push(...out.lines);
+    sink.push(...out.displays);
+  };
   for (const p of passing) {
     movePlayer(ctx, { zone: s0.playerZone!, place: p.id }, "walk", { with: along });
     walked++;
+    meet();
     if (somethingHere(ctx)) {
       stoppedAt = p;
       break;
     }
   }
-  if (!stoppedAt) movePlayer(ctx, { zone: s0.playerZone!, place: to?.id ?? null }, "walk", { with: along });
+  if (!stoppedAt) {
+    movePlayer(ctx, { zone: s0.playerZone!, place: to?.id ?? null }, "walk", { with: along });
+    meet();
+  }
   // 이웃 장소 5분, 한 칸 더 멀 때마다 5분 (장소 개편). 도중에 멈췄으면 걸은 칸만큼
   const steps = stoppedAt ? walked : stepsBetween(s0, content, from, to?.id ?? null);
   const minutes = PLACE_MOVE_MINUTES * (Number.isFinite(steps) ? Math.max(1, steps) : 1);
@@ -533,6 +545,7 @@ function movePlace(ctx: ToolContext, to: Place | null, along: string[], involved
     // 막 들어선 자리에 둔 물건은 그 자리에 남는다 (돌아갈 수 있게 알린다)
     ground && from ? `바닥에 둔 물건은 그 자리에 남았다 (다시 가려면 place_to: ${from}).` : "",
     people.length ? `지금 이곳에 있을 사람: ${calls(people)} (장면에 들이려면 npc_presence).` : "",
+    ...met,
   ].filter(Boolean).join(" ");
 }
 
@@ -643,6 +656,16 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
   if (!input.move_to && !!input.activity && LONG_IN_THREAT.includes(input.activity.kind) && !isIncapacitated(content, player) && !incapacitatingSymptom(scenario, player) && situationOf(start, content) === "threatened") {
     const near = threatInScene(start, content).map((id) => `${playerCalls(start, content, id)}(${id})`).join(", ");
     return { ok: false, error: `곁에 위협이 있다: ${near}. 오래 걸리는 일(${input.activity.kind})을 하기 전에 먼저 맞서거나(target) 피한다(move_to + 판정) (시간은 흐르지 않았다).` };
+  }
+  // 곁의 감염체는 기다려 주지 않는다 (12-398, PT50 a: 감염체가 곁에 있는데 지혈을 30분씩 두 번 했다).
+  // 감염체를 상대로 하지 않는 손일(치료·만들기·물 긷기 등)과 판정 없이 떠나기(구역·장소)는 막는다. 그 감염체를 opponent·target으로 건 판정 안에서는 할 수 있다 (실패하면 물린다)
+  const nearInfected = !isIncapacitated(content, player) && !incapacitatingSymptom(scenario, player) && !heldOf(player) && !start.battle ? threatInScene(start, content) : [];
+  if (nearInfected.length) {
+    const facing = !!input.check && nearInfected.some((id) => id === input.check!.opponent || id === input.target);
+    const near = nearInfected.map((id) => `${playerCalls(start, content, id)}(${id})`).join(", ");
+    const handsBusy = !input.move_to && (!!input.treatment || !!input.craft || !!input.build || !!input.forage || input.trap === "set" || !!input.bury || input.change_clothes || !!input.lesson || !!input.train || input.refill || !!input.prepare || input.broadcast);
+    if (handsBusy && !facing) return { ok: false, error: `곁에 감염체가 덤벼든다: ${near}. 그 사이에 손을 쓰는 일은 하지 못한다. 먼저 맞서거나(target), 물러나거나(move_to + 판정), 그 감염체를 check.opponent로 넣고 몸의 위험을 건 판정 안에서 한다 (실패하면 물린다. 시간은 흐르지 않았다).` };
+    if ((input.move_to || input.place_to) && !input.check) return { ok: false, error: `곁에 감염체가 있다: ${near}. 그냥 걸어 나갈 수 없다: 달아나려면 ${input.move_to ? "move_to" : "place_to"}와 함께 check(달아나기·숨기 판정, opponent에 감염체, 몸의 위험)를 건다. 빗나가면 쫓아온다 (시간은 흐르지 않았다).` };
   }
   // 몸이 붙들린 매복은 걸어서 벗어날 수 없다 (플레이 테스트 13: "차 밑의 손"이 이동 한 번으로 대가 없이 닫혔다)
   if (start.activeStorylet && ((input.move_to && !input.check) || input.ignore_story) && !heldOf(player) && storyletOf(start, content, start.activeStorylet.id)?.ambush && !isIncapacitated(ctx.content, player)) {
@@ -1094,7 +1117,7 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
       lines.push(`${josa(playerCalls(store.getState(), content, id), "을/를")} 묶은 채 꺼내 끌고 간다.`);
     }
   }
-  if (placeMove) lines.push(movePlace(ctx, placeMove.to, placeMove.along, placeMove.involved, input.check ? [input.check.opponent, ...Object.values(start.activeStorylet?.cast ?? {}), ...fightMembersHere(start)].filter((id): id is string => !!id) : [], input.with, passing));
+  if (placeMove) lines.push(movePlace(ctx, placeMove.to, placeMove.along, placeMove.involved, input.check ? [input.check.opponent, ...Object.values(start.activeStorylet?.cast ?? {}), ...fightMembersHere(start)].filter((id): id is string => !!id) : [], input.with, passing, displays));
   for (const id of arriving) {
     if (store.getState().scene.present.includes(id)) continue;
     enterScene(ctx, id);
@@ -1775,9 +1798,16 @@ function takeActionInner(input: TakeActionInput, ctx: ToolContext): TakeActionRe
     for (const d of metParty) if (d.type === "belief" && d.fact) lines.push(`들어서 보니: ${d.fact}.`);
     // 길 위의 일 (12-53): 오는 길에 일이 생겼으면, 도착 직전 길 위의 장면으로 연출한다
     // 쫓겨 왔으면 길 위의 일은 없다: 맞붙음이 이어진다
-    if (!arrival.length && !metParty.length && !chasing.length) for (const d of runRoadEvent(ctx, rideUsed?.roadRisk ?? 1)) {
+    const road = !arrival.length && !metParty.length && !chasing.length ? runRoadEvent(ctx, rideUsed?.roadRisk ?? 1) : [];
+    for (const d of road) {
       displays.push(d);
       if (d.type === "storylet" && d.event === "started") lines.push(`오는 길에 일이 생겼다: "${d.title}". 도착하기 전, 길 위의 장면으로 연출하라 (상태의 '진행 중인 이야기').`);
+    }
+    // 길 끝의 감염체 (12-398): 다른 일이 없었으면 닿은 구역의 감염체 압력으로 굴린다
+    if (!arrival.length && !metParty.length && !chasing.length && !road.length) {
+      const met = runRoadInfected(ctx, rideUsed?.roadRisk ?? 1);
+      lines.push(...met.lines);
+      displays.push(...met.displays);
     }
   }
 

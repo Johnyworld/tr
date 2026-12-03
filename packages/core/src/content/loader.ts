@@ -1284,6 +1284,13 @@ export function checkStorylets(content: Content): string[] {
     if (hasStories && tag && !Object.values(content.storylets).some((st) => st.tags.includes(tag))) problems.push(`${what}: 태그 ${tag}인 이야기가 없다`);
   }
   for (const st of Object.values(content.storylets)) for (const f of [...(st.when.owners ?? []), ...(st.when.owners_not ?? [])]) if (!content.factions[f]) problems.push(`이야기 ${st.id}: 알 수 없는 세력 ${f}`);
+  // 길 끝의 감염체 (12-398): 알아채기 스킬이 있어야 하고, 감염체 틀이 하나는 있어야 한다
+  const road = content.scenario.infestation?.road;
+  if (road) {
+    if (!content.scenario.moves.some((m) => m.id === road.notice)) problems.push(`infestation.road.notice: 알 수 없는 스킬 ${road.notice}`);
+    if (Object.keys(content.extras).length && !Object.values(content.extras).some((t) => t.kind === "infected")) problems.push("infestation.road: 감염체 틀(kind: infected)이 없다");
+    road.count.forEach(([lo, hi], i) => { if (lo > hi) problems.push(`infestation.road.count[${i}]: 최소가 최대보다 크다`); });
+  }
   return problems;
 }
 

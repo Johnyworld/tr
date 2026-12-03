@@ -290,7 +290,7 @@ const improviseMission = defineTool({
     "상관이 장면에 있어야 하고 하루 한 번까지. GM은 제목·브리핑·할 곳·할 일(판정 1~3, 찾아올 자원)·기한의 급함·함께 나가는 사람을 정하고, 기한 시각·찾아올 양(1)·창고 몫·공적은 시스템이 정한다. " +
     "함께 나가는 사람은 party에 (상관보다 계급이 낮은 사람이나 상관 자신. 분대장을 넣으면 squad: \"all\"·목록이나 alone). party를 비우면 혼자 간다. 판정이 없는 일은 임무가 아니라 행동이나 동행이다",
   schema: z.strictObject({
-    title: z.string().min(2).max(30).describe("임무 이름 (예: 태호 분대 수색에 붙어 약 찾기)"),
+    title: z.string().min(2).max(30).describe("임무 이름: 이번 장면의 일을 짧게 (예: 강변 공장 연료 털이, 정수장 펌프 살피기)"),
     briefing: z.string().min(5).max(160).describe("상관이 내리는 한두 문장"),
     where: z.string().nullable().describe("할 곳: outside(거점 밖 어디든) / near(거점과 맞닿은 곳) / enemy(적대하는 무리의 땅) / 구역 id. 거점 안 일이면 null"),
     checks: z.array(z.string()).min(1).max(3).describe("해내야 할 판정 1~3개: 판정 id 문자열 배열 (예: [\"sense_danger\", \"scavenge\"]. 한글 이름이나 객체가 아니다). 그 자리에서 대가 있는 성공 이상. 쓸 수 있는 판정 id는 틀리면 오류 문구에 나온다"),
